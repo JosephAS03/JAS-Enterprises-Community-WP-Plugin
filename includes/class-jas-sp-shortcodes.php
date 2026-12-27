@@ -1,0 +1,1590 @@
+<?php
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class JAS_SP_Shortcodes
+{
+    public static function init()
+    {
+        add_action('init', array(__CLASS__, 'handle_dashboard_posts'));
+        add_action('init', array(__CLASS__, 'handle_profile_posts'));
+        add_shortcode('jas_discord_login', array(__CLASS__, 'discord_login'));
+        add_shortcode('jas_server_profile', array(__CLASS__, 'profile'));
+        add_shortcode('jas_server_dashboard', array(__CLASS__, 'dashboard'));
+        add_action('wp_enqueue_scripts', array(__CLASS__, 'assets'));
+    }
+
+    public static function assets()
+    {
+        wp_enqueue_style('jas-sp-public', JAS_SP_URL . 'assets/public.css', array(), JAS_SP_VERSION);
+        self::load_uploaded_fonts();
+        wp_enqueue_script('jas-sp-point-rules', JAS_SP_URL . 'assets/point-rules.js', array(), JAS_SP_VERSION, true);
+    }
+
+    private static function load_uploaded_fonts()
+    {
+        $uploads = wp_get_upload_dir();
+        $fonts = array(
+            array('Ginto', 400, '6284e0f599173e62453ac15f_Ginto Regular.ttf'),
+            array('Ginto', 500, '628637495e0b73615e1e27b6_Ginto Medium.ttf'),
+            array('Ginto', 700, '6286374983556efc2e78b45c_Ginto Bold.ttf'),
+            array('Ginto Nord', 400, '62593142a696a55ccb710bf1_Ginto Nord Regular.ttf'),
+            array('Ginto Nord Black', 900, '625933f807781e4a4303f1cb_Ginto Nord Black.ttf'),
+        );
+        $css = '';
+        foreach ($fonts as list($family, $weight, $filename)) {
+            if (is_file($uploads['basedir'] . '/jas-server-profiles/fonts/' . $filename)) {
+                $url = esc_url_raw($uploads['baseurl'] . '/jas-server-profiles/fonts/' . rawurlencode($filename));
+            } elseif (is_file(JAS_SP_DIR . 'fonts/' . $filename)) {
+                $url = esc_url_raw(JAS_SP_URL . 'fonts/' . rawurlencode($filename));
+            } else {
+                continue;
+            }
+            if ($url) {
+                $css .= '@font-face{font-display:swap;font-style:normal;font-family:"' . $family . '";font-weight:' . $weight . ';src:url("' . $url . '") format("truetype");}';
+            }
+        }
+        if ($css) {
+            wp_add_inline_style('jas-sp-public', $css);
+        }
+    }
+
+    public static function profile()
+    {
+        global $wpdb;
+        $user_id = get_current_user_id();
+        if (!$user_id) {
+            return '<div class="jas-sp-profile">' . self::discord_login() . '</div>';
+        }
+
+        $profile = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}jas_sp_profiles WHERE wp_user_id = %d ORDER BY updated_at DESC LIMIT 1",
+            $user_id
+        ));
+        $groups = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_role_groups WHERE is_community_selectable = 1 ORDER BY label ASC");
+        $discord_id = get_user_meta($user_id, 'jas_sp_discord_user_id', true);
+        $discord_avatar = get_user_meta($user_id, 'jas_sp_discord_avatar', true);
+        $discord_name = get_user_meta($user_id, 'jas_sp_discord_global_name', true) ?: get_user_meta($user_id, 'jas_sp_discord_username', true);
+        $avatar_url = $discord_id && $discord_avatar
+            ? 'https://cdn.discordapp.com/avatars/' . rawurlencode($discord_id) . '/' . rawurlencode($discord_avatar) . '.png?size=128'
+            : get_avatar_url($user_id, array('size' => 128));
+        if ($discord_id) {
+            self::sync_message_index_from_bot(array($discord_id));
+            $bot_profile = self::fetch_profile_from_bot($discord_id);
+            if (!is_wp_error($bot_profile) && is_array($bot_profile)) {
+                self::upsert_profile_from_bot($user_id, $bot_profile);
+                $profile = $wpdb->get_row($wpdb->prepare(
+                    "SELECT * FROM {$wpdb->prefix}jas_sp_profiles WHERE discord_user_id = %s ORDER BY updated_at DESC LIMIT 1",
+                    $discord_id
+                ));
+            }
+        }
+        $selected_roles = json_decode($profile->selected_roles ?? '{}', true);
+        if (!is_array($selected_roles)) {
+            $selected_roles = array();
+        }
+        $inherited_roles = json_decode($profile->inherited_roles ?? '{}', true);
+        if (!is_array($inherited_roles)) {
+            $inherited_roles = array();
+        }
+        $active_roles = $selected_roles;
+        foreach ($inherited_roles as $group_slug => $inherited) {
+            $inherited_value = is_array($inherited) ? ($inherited['optionValue'] ?? '') : $inherited;
+            if (!$inherited_value) {
+                continue;
+            }
+            $current_active = $active_roles[$group_slug] ?? array();
+            $current_active = is_array($current_active) ? $current_active : array($current_active);
+            $current_active[] = $inherited_value;
+            $active_roles[$group_slug] = array_values(array_unique(array_filter($current_active)));
+        }
+        $notice = sanitize_text_field(wp_unslash($_GET['jas_sp_profile_notice'] ?? ''));
+        $selected_labels = array();
+        foreach ($groups as $label_group) {
+            $group_selected = $active_roles[$label_group->slug] ?? array();
+            $group_selected_values = is_array($group_selected) ? $group_selected : array($group_selected);
+            $label_options = json_decode($label_group->options_json, true) ?: array();
+            foreach ($label_options as $label_option) {
+                if (in_array($label_option['value'] ?? '', $group_selected_values, true)) {
+                    $selected_labels[] = $label_option['label'] ?? $label_option['value'];
+                }
+            }
+        }
+
+        ob_start();
+        ?>
+        <div class="jas-sp-profile">
+            <div class="jas-sp-hero">
+                <div class="jas-sp-discord-mark">
+                    <img src="<?php echo esc_url($avatar_url); ?>" alt="">
+                </div>
+                <div class="jas-sp-hero-copy">
+                    <h2><?php printf(esc_html__('Hello, %s', 'jas-server-profiles'), esc_html($discord_name ?: wp_get_current_user()->display_name)); ?></h2>
+                    <p class="jas-sp-community-title"><?php esc_html_e('JAS Enterprises Discord Information', 'jas-server-profiles'); ?></p>
+                    <p><?php printf(esc_html__('Points: %s', 'jas-server-profiles'), esc_html(self::effective_total_points($profile))); ?></p>
+                    <p><?php printf(esc_html__('Current Selectable Roles: %s', 'jas-server-profiles'), esc_html($selected_labels ? implode(', ', $selected_labels) : __('None', 'jas-server-profiles'))); ?></p>
+                </div>
+            </div>
+            <?php if ($notice) : ?>
+                <div class="jas-sp-profile-notice"><?php echo esc_html(str_replace('-', ' ', ucfirst($notice))); ?></div>
+            <?php endif; ?>
+            <h3><?php esc_html_e('Select Roles', 'jas-server-profiles'); ?></h3>
+            <form class="jas-sp-role-toggle-form" method="post">
+                <?php wp_nonce_field('jas_sp_profile_roles'); ?>
+                <input type="hidden" name="jas_sp_profile_action" value="roles">
+                <div class="jas-sp-select-box">
+                    <div class="jas-sp-select-head"><?php esc_html_e('Click To Select Roles', 'jas-server-profiles'); ?></div>
+            <?php foreach ($groups as $group) : $options = json_decode($group->options_json, true) ?: array(); ?>
+                <details class="jas-sp-role-group">
+                    <summary class="jas-sp-role-group-head">
+                        <span><?php echo esc_html($group->label); ?></span>
+                        <em><?php esc_html_e('Click To Select Roles', 'jas-server-profiles'); ?></em>
+                    </summary>
+                    <ul class="jas-sp-role-list">
+                        <?php foreach ($options as $option) :
+                            $value = sanitize_text_field($option['value'] ?? '');
+                            $current = $active_roles[$group->slug] ?? array();
+                            $checked = is_array($current) ? in_array($value, $current, true) : $current === $value;
+                            $input_type = 'checkbox';
+                            $input_name = 'roles[' . esc_attr($group->slug) . '][]';
+                            $locked = !empty($option['locked']) || !empty($option['defaultLocked']);
+                            ?>
+                            <li>
+                                <label class="jas-sp-role-toggle <?php echo $locked ? 'is-locked' : ''; ?>">
+                                    <input type="<?php echo esc_attr($input_type); ?>" name="<?php echo esc_attr($input_name); ?>" value="<?php echo esc_attr($value); ?>" <?php checked($checked); ?> <?php disabled($locked); ?>>
+                                    <span class="jas-sp-role-dot"></span>
+                                    <span class="jas-sp-role-text">
+                                        <strong><?php echo esc_html($option['label'] ?? $option['value'] ?? 'Role'); ?></strong>
+                                        <?php if (!empty($option['description'])) : ?>
+                                            <em><?php echo esc_html($option['description']); ?></em>
+                                        <?php endif; ?>
+                                        <?php if ($locked) : ?>
+                                            <small><?php esc_html_e('Managed by staff', 'jas-server-profiles'); ?></small>
+                                        <?php endif; ?>
+                                    </span>
+                                </label>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </details>
+            <?php endforeach; ?>
+                </div>
+                <div class="jas-sp-role-actions">
+                    <button type="submit"><?php esc_html_e('Update Discord Roles', 'jas-server-profiles'); ?></button>
+                    <span><?php esc_html_e('Changes sync to Discord through the bot.', 'jas-server-profiles'); ?></span>
+                </div>
+            </form>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+
+    public static function handle_profile_posts()
+    {
+        if (empty($_POST['jas_sp_profile_action']) || $_POST['jas_sp_profile_action'] !== 'roles') {
+            return;
+        }
+
+        if (!is_user_logged_in()) {
+            wp_safe_redirect(JAS_SP_Auth::login_url(home_url(add_query_arg(array(), $_SERVER['REQUEST_URI'] ?? '/'))));
+            exit;
+        }
+
+        check_admin_referer('jas_sp_profile_roles');
+
+        $user_id = get_current_user_id();
+        $discord_id = get_user_meta($user_id, 'jas_sp_discord_user_id', true);
+        if (!$discord_id) {
+            self::redirect_profile_notice('discord-not-linked');
+        }
+        self::sync_message_index_from_bot(array($discord_id));
+
+        global $wpdb;
+        $groups = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_role_groups WHERE is_community_selectable = 1 ORDER BY label ASC");
+        $live_profile = self::fetch_profile_from_bot($discord_id);
+        if (!is_wp_error($live_profile) && is_array($live_profile)) {
+            self::upsert_profile_from_bot($user_id, $live_profile);
+        }
+        $profile = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}jas_sp_profiles WHERE discord_user_id = %s", $discord_id));
+        $inherited_roles = json_decode($profile->inherited_roles ?? '{}', true);
+        if (!is_array($inherited_roles)) {
+            $inherited_roles = array();
+        }
+        $posted_roles = wp_unslash($_POST['roles'] ?? array());
+        $selections = array();
+
+        foreach ($groups as $group) {
+            $options = json_decode($group->options_json, true) ?: array();
+            $allowed = array_map(function ($option) {
+                if (!empty($option['locked']) || !empty($option['defaultLocked'])) {
+                    return '';
+                }
+                return sanitize_text_field($option['value'] ?? '');
+            }, $options);
+            $raw = $posted_roles[$group->slug] ?? array();
+            $values = is_array($raw) ? array_map('sanitize_text_field', $raw) : array(sanitize_text_field($raw));
+            $values = array_values(array_intersect(array_filter($values), $allowed));
+            $inherited = $inherited_roles[$group->slug] ?? array();
+            $inherited_value = is_array($inherited) ? ($inherited['optionValue'] ?? '') : $inherited;
+            if ($inherited_value && in_array($inherited_value, $allowed, true)) {
+                $values[] = $inherited_value;
+                $values = array_values(array_unique(array_filter($values)));
+            }
+
+            if ($group->mode === 'multi') {
+                $selections[$group->slug] = $values;
+            } else {
+                $selections[$group->slug] = end($values) ?: '';
+            }
+        }
+
+        $result = self::push_roles_to_bot($discord_id, $selections);
+        if (is_wp_error($result)) {
+            self::redirect_profile_notice('discord-sync-failed');
+        }
+
+        $now = current_time('mysql');
+        if ($profile) {
+            $wpdb->update($wpdb->prefix . 'jas_sp_profiles', array(
+                'wp_user_id' => $user_id,
+                'selected_roles' => wp_json_encode($selections),
+                'updated_at' => $now,
+            ), array('discord_user_id' => $discord_id));
+        } else {
+            $user = wp_get_current_user();
+            $wpdb->insert($wpdb->prefix . 'jas_sp_profiles', array(
+                'wp_user_id' => $user_id,
+                'discord_user_id' => $discord_id,
+                'discord_username' => get_user_meta($user_id, 'jas_sp_discord_username', true),
+                'display_name' => $user->display_name,
+                'points' => 0,
+                'lifetime_points' => 0,
+                'points_redeemed' => 0,
+                'total_points' => 0,
+                'deductions' => 0,
+                'selected_roles' => wp_json_encode($selections),
+                'updated_at' => $now,
+                'created_at' => $now,
+            ));
+        }
+
+        self::redirect_profile_notice('roles-updated');
+    }
+
+    private static function push_roles_to_bot($discord_id, $selections)
+    {
+        $bot_api_url = self::normalize_bot_api_url(get_option('jas_sp_bot_api_url', ''));
+        $bot_api_token = get_option('jas_sp_bot_api_token', get_option('jas_sp_bot_token', ''));
+
+        if (!$bot_api_url || !$bot_api_token) {
+            $fallback = self::push_roles_to_discord($discord_id, $selections);
+            self::save_role_sync_debug(array(
+                'ok' => !is_wp_error($fallback),
+                'path' => 'direct_discord',
+                'reason' => 'missing_bot_api_url_or_token',
+                'error' => is_wp_error($fallback) ? $fallback->get_error_message() : '',
+            ));
+            return $fallback;
+        }
+
+        $response = wp_remote_post($bot_api_url . '/wordpress/role-sync', array(
+            'timeout' => 20,
+            'headers' => array(
+                'Content-Type' => 'application/json',
+                'x-jas-bot-token' => $bot_api_token,
+            ),
+            'body' => wp_json_encode(array(
+                'discord_user_id' => $discord_id,
+                'selections' => $selections,
+            )),
+        ));
+
+        if (is_wp_error($response)) {
+            $fallback = self::push_roles_to_discord($discord_id, $selections);
+            self::save_role_sync_debug(array(
+                'ok' => !is_wp_error($fallback),
+                'path' => 'direct_discord_fallback',
+                'bot_url' => $bot_api_url . '/wordpress/role-sync',
+                'bot_error' => $response->get_error_message(),
+                'fallback_error' => is_wp_error($fallback) ? $fallback->get_error_message() : '',
+            ));
+            return $fallback;
+        }
+
+        $code = wp_remote_retrieve_response_code($response);
+        if ($code < 200 || $code >= 300) {
+            $fallback = self::push_roles_to_discord($discord_id, $selections);
+            self::save_role_sync_debug(array(
+                'ok' => !is_wp_error($fallback),
+                'path' => 'direct_discord_fallback',
+                'bot_url' => $bot_api_url . '/wordpress/role-sync',
+                'bot_status' => $code,
+                'bot_body' => substr(wp_remote_retrieve_body($response), 0, 500),
+                'fallback_error' => is_wp_error($fallback) ? $fallback->get_error_message() : '',
+            ));
+            return $fallback;
+        }
+
+        $body = json_decode(wp_remote_retrieve_body($response), true);
+        if (is_array($body) && !empty($body['skipped'])) {
+            $fallback = self::push_roles_to_discord($discord_id, $selections);
+            self::save_role_sync_debug(array(
+                'ok' => !is_wp_error($fallback),
+                'path' => 'direct_discord_fallback',
+                'reason' => 'bot_skipped_role_groups_or_options',
+                'bot_response' => $body,
+                'fallback_error' => is_wp_error($fallback) ? $fallback->get_error_message() : '',
+            ));
+            return $fallback;
+        }
+
+        self::save_role_sync_debug(array(
+            'ok' => true,
+            'path' => 'bot_api',
+            'bot_url' => $bot_api_url . '/wordpress/role-sync',
+            'bot_response' => is_array($body) ? $body : array(),
+        ));
+        return true;
+    }
+
+    private static function save_role_sync_debug($data)
+    {
+        $data['checked_at'] = current_time('mysql');
+        update_option('jas_sp_last_role_sync', wp_json_encode($data), false);
+    }
+
+    private static function push_roles_to_discord($discord_id, $selections)
+    {
+        global $wpdb;
+        $guild_id = get_option('jas_sp_guild_id', '');
+        $discord_bot_token = get_option('jas_sp_discord_bot_token', '');
+
+        if (!$guild_id || !$discord_bot_token) {
+            return new WP_Error('missing_discord_direct_sync', 'Discord Guild ID and Discord Bot Token are required for direct role sync.');
+        }
+
+        $groups = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_role_groups WHERE is_community_selectable = 1 ORDER BY label ASC");
+        $roles_to_add = array();
+        $roles_to_remove = array();
+
+        foreach ($groups as $group) {
+            $options = json_decode($group->options_json, true) ?: array();
+            $selected_values = $selections[$group->slug] ?? array();
+            $selected_values = is_array($selected_values) ? $selected_values : array($selected_values);
+            $selected_values = array_values(array_filter(array_map('sanitize_text_field', $selected_values)));
+            $group_role_ids = array();
+            $selected_role_ids = array();
+
+            foreach ($options as $option) {
+                if (!empty($option['locked']) || !empty($option['defaultLocked'])) {
+                    continue;
+                }
+
+                $role_ids = $option['roleIds'] ?? array();
+                $role_ids = is_array($role_ids) ? $role_ids : array($role_ids);
+                $role_ids = array_values(array_filter(array_map('sanitize_text_field', $role_ids)));
+                $group_role_ids = array_merge($group_role_ids, $role_ids);
+
+                if (in_array($option['value'] ?? '', $selected_values, true)) {
+                    $selected_role_ids = array_merge($selected_role_ids, $role_ids);
+                }
+            }
+
+            $roles_to_add = array_merge($roles_to_add, $selected_role_ids);
+            $roles_to_remove = array_merge($roles_to_remove, array_diff($group_role_ids, $selected_role_ids));
+        }
+
+        $roles_to_add = array_values(array_unique(array_filter($roles_to_add)));
+        $roles_to_remove = array_values(array_unique(array_diff(array_filter($roles_to_remove), $roles_to_add)));
+
+        foreach ($roles_to_remove as $role_id) {
+            $result = self::discord_role_request('DELETE', $guild_id, $discord_id, $role_id, $discord_bot_token);
+            if (is_wp_error($result)) {
+                return $result;
+            }
+        }
+
+        foreach ($roles_to_add as $role_id) {
+            $result = self::discord_role_request('PUT', $guild_id, $discord_id, $role_id, $discord_bot_token);
+            if (is_wp_error($result)) {
+                return $result;
+            }
+        }
+
+        return true;
+    }
+
+    private static function discord_role_request($method, $guild_id, $discord_id, $role_id, $discord_bot_token)
+    {
+        $url = sprintf(
+            'https://discord.com/api/v10/guilds/%s/members/%s/roles/%s',
+            rawurlencode($guild_id),
+            rawurlencode($discord_id),
+            rawurlencode($role_id)
+        );
+        $response = wp_remote_request($url, array(
+            'method' => $method,
+            'timeout' => 20,
+            'headers' => array(
+                'Authorization' => 'Bot ' . $discord_bot_token,
+                'Content-Type' => 'application/json',
+            ),
+        ));
+
+        if (is_wp_error($response)) {
+            return $response;
+        }
+
+        $code = wp_remote_retrieve_response_code($response);
+        if ($code < 200 || $code >= 300) {
+            return new WP_Error('discord_role_sync_failed', wp_remote_retrieve_body($response));
+        }
+
+        return true;
+    }
+
+    private static function fetch_profile_from_bot($discord_id)
+    {
+        $bot_api_url = self::normalize_bot_api_url(get_option('jas_sp_bot_api_url', ''));
+        $bot_api_token = get_option('jas_sp_bot_api_token', get_option('jas_sp_bot_token', ''));
+
+        if (!$bot_api_url || !$bot_api_token) {
+            return self::fetch_profile_from_discord($discord_id);
+        }
+
+        $response = wp_remote_get(add_query_arg('discord_user_id', rawurlencode($discord_id), $bot_api_url . '/wordpress/profile'), array(
+            'timeout' => 20,
+            'headers' => array(
+                'x-jas-bot-token' => $bot_api_token,
+            ),
+        ));
+
+        if (is_wp_error($response)) {
+            $fallback = self::fetch_profile_from_discord($discord_id);
+            return is_wp_error($fallback) ? $response : $fallback;
+        }
+
+        $code = wp_remote_retrieve_response_code($response);
+        if ($code < 200 || $code >= 300) {
+            $fallback = self::fetch_profile_from_discord($discord_id);
+            return is_wp_error($fallback) ? new WP_Error('bot_api_failed', wp_remote_retrieve_body($response)) : $fallback;
+        }
+
+        $body = json_decode(wp_remote_retrieve_body($response), true);
+        return $body['profile'] ?? new WP_Error('invalid_bot_profile', 'Bot profile response was invalid.');
+    }
+
+    private static function fetch_profile_from_discord($discord_id)
+    {
+        global $wpdb;
+        $guild_id = get_option('jas_sp_guild_id', '');
+        $discord_bot_token = get_option('jas_sp_discord_bot_token', '');
+
+        if (!$guild_id || !$discord_bot_token) {
+            return new WP_Error('missing_discord_direct_read', 'Discord Guild ID and Discord Bot Token are required for direct role reads.');
+        }
+
+        $url = sprintf(
+            'https://discord.com/api/v10/guilds/%s/members/%s',
+            rawurlencode($guild_id),
+            rawurlencode($discord_id)
+        );
+        $response = wp_remote_get($url, array(
+            'timeout' => 20,
+            'headers' => array(
+                'Authorization' => 'Bot ' . $discord_bot_token,
+                'Content-Type' => 'application/json',
+            ),
+        ));
+
+        if (is_wp_error($response)) {
+            return $response;
+        }
+
+        $code = wp_remote_retrieve_response_code($response);
+        if ($code < 200 || $code >= 300) {
+            return new WP_Error('discord_profile_read_failed', wp_remote_retrieve_body($response));
+        }
+
+        $member = json_decode(wp_remote_retrieve_body($response), true);
+        if (!is_array($member)) {
+            return new WP_Error('invalid_discord_member', 'Discord member response was invalid.');
+        }
+
+        $active_role_ids = array_values(array_map('strval', $member['roles'] ?? array()));
+        $selected_roles = self::map_role_ids_to_selections($active_role_ids);
+        $user = $member['user'] ?? array();
+
+        return array(
+            'discord_user_id' => $discord_id,
+            'discord_username' => sanitize_text_field($user['username'] ?? ''),
+            'display_name' => sanitize_text_field($member['nick'] ?? $user['global_name'] ?? $user['username'] ?? ''),
+            'points' => intval($wpdb->get_var($wpdb->prepare("SELECT CASE WHEN total_points <> 0 OR points = 0 THEN total_points ELSE points END FROM {$wpdb->prefix}jas_sp_profiles WHERE discord_user_id = %s", $discord_id)) ?: 0),
+            'selected_roles' => $selected_roles,
+            'inherited_roles' => array(),
+            'meta' => array(
+                'liveRoleIds' => $active_role_ids,
+                'syncedFromDiscordAt' => current_time('mysql'),
+                'source' => 'wordpress_direct_discord_read',
+            ),
+        );
+    }
+
+    private static function map_role_ids_to_selections($active_role_ids)
+    {
+        global $wpdb;
+        $active_role_ids = array_values(array_unique(array_map('strval', $active_role_ids)));
+        $selected_roles = array();
+        $groups = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_role_groups WHERE is_community_selectable = 1 ORDER BY label ASC");
+
+        foreach ($groups as $group) {
+            $matched_values = array();
+            $options = json_decode($group->options_json, true) ?: array();
+            foreach ($options as $option) {
+                $role_ids = $option['roleIds'] ?? array();
+                $role_ids = is_array($role_ids) ? $role_ids : array($role_ids);
+                $role_ids = array_values(array_filter(array_map('strval', $role_ids)));
+                if ($role_ids && !array_diff($role_ids, $active_role_ids)) {
+                    $matched_values[] = sanitize_text_field($option['value'] ?? '');
+                }
+            }
+
+            $matched_values = array_values(array_filter($matched_values));
+            if ($matched_values) {
+                $selected_roles[$group->slug] = $group->mode === 'multi' ? $matched_values : end($matched_values);
+            }
+        }
+
+        return $selected_roles;
+    }
+
+    private static function upsert_profile_from_bot($user_id, $bot_profile)
+    {
+        global $wpdb;
+
+        $discord_id = sanitize_text_field($bot_profile['discord_user_id'] ?? '');
+        if (!$discord_id) {
+            return;
+        }
+
+        $now = current_time('mysql');
+        $data = array(
+            'wp_user_id' => $user_id,
+            'discord_user_id' => $discord_id,
+            'discord_username' => sanitize_text_field($bot_profile['discord_username'] ?? ''),
+            'display_name' => sanitize_text_field($bot_profile['display_name'] ?? ''),
+            'selected_roles' => wp_json_encode($bot_profile['selected_roles'] ?? array()),
+            'inherited_roles' => wp_json_encode($bot_profile['inherited_roles'] ?? array()),
+            'meta' => wp_json_encode($bot_profile['meta'] ?? array()),
+            'updated_at' => $now,
+        );
+
+        $existing_profile = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}jas_sp_profiles WHERE discord_user_id = %s", $discord_id));
+        $existing = $existing_profile ? $existing_profile->id : 0;
+        if ($existing) {
+            $bot_points = intval($bot_profile['points'] ?? 0);
+            if (self::effective_total_points($existing_profile) === 0 && $bot_points !== 0) {
+                $data['points'] = $bot_points;
+                $data['total_points'] = $bot_points;
+                $data['lifetime_points'] = max(0, $bot_points);
+                $data['points_redeemed'] = 0;
+                $data['deductions'] = 0;
+            }
+            $wpdb->update($wpdb->prefix . 'jas_sp_profiles', $data, array('discord_user_id' => $discord_id));
+        } else {
+            $points = intval($bot_profile['points'] ?? 0);
+            $data['points'] = $points;
+            $data['total_points'] = $points;
+            $data['lifetime_points'] = max(0, $points);
+            $data['points_redeemed'] = 0;
+            $data['deductions'] = 0;
+            $data['created_at'] = $now;
+            $wpdb->insert($wpdb->prefix . 'jas_sp_profiles', $data);
+        }
+    }
+
+    private static function test_bot_api()
+    {
+        $bot_api_url = self::normalize_bot_api_url(get_option('jas_sp_bot_api_url', ''));
+        $bot_api_token = get_option('jas_sp_bot_api_token', get_option('jas_sp_bot_token', ''));
+
+        if (!$bot_api_url || !$bot_api_token) {
+            return new WP_Error('missing_bot_api', 'Bot API URL and token are required.');
+        }
+
+        $health = wp_remote_get($bot_api_url . '/health', array(
+            'timeout' => 15,
+        ));
+        if (is_wp_error($health)) {
+            update_option('jas_sp_last_bot_api_test', wp_json_encode(array(
+                'ok' => false,
+                'url' => $bot_api_url . '/health',
+                'error' => $health->get_error_message(),
+                'checked_at' => current_time('mysql'),
+            )), false);
+            return $health;
+        }
+
+        $health_code = wp_remote_retrieve_response_code($health);
+        if ($health_code < 200 || $health_code >= 300) {
+            update_option('jas_sp_last_bot_api_test', wp_json_encode(array(
+                'ok' => false,
+                'url' => $bot_api_url . '/health',
+                'status' => $health_code,
+                'body' => substr(wp_remote_retrieve_body($health), 0, 500),
+                'checked_at' => current_time('mysql'),
+            )), false);
+            return new WP_Error('bot_health_failed', 'Bot health check failed.');
+        }
+
+        $response = wp_remote_get($bot_api_url . '/wordpress/status', array(
+            'timeout' => 15,
+            'headers' => array(
+                'x-jas-bot-token' => $bot_api_token,
+            ),
+        ));
+        if (is_wp_error($response)) {
+            update_option('jas_sp_last_bot_api_test', wp_json_encode(array(
+                'ok' => false,
+                'url' => $bot_api_url . '/wordpress/status',
+                'error' => $response->get_error_message(),
+                'checked_at' => current_time('mysql'),
+            )), false);
+            return $response;
+        }
+
+        $code = wp_remote_retrieve_response_code($response);
+        if ($code < 200 || $code >= 300) {
+            update_option('jas_sp_last_bot_api_test', wp_json_encode(array(
+                'ok' => false,
+                'url' => $bot_api_url . '/wordpress/status',
+                'status' => $code,
+                'body' => substr(wp_remote_retrieve_body($response), 0, 500),
+                'checked_at' => current_time('mysql'),
+            )), false);
+            return new WP_Error('bot_api_failed', wp_remote_retrieve_body($response));
+        }
+
+        update_option('jas_sp_last_bot_api_test', wp_json_encode(array(
+            'ok' => true,
+            'url' => $bot_api_url . '/wordpress/status',
+            'status' => $code,
+            'body' => substr(wp_remote_retrieve_body($response), 0, 500),
+            'checked_at' => current_time('mysql'),
+        )), false);
+        $body = json_decode(wp_remote_retrieve_body($response), true);
+        if (!empty($body['messageLoggingStartedAt'])) {
+            update_option('jas_sp_message_logging_started_at', sanitize_text_field($body['messageLoggingStartedAt']), false);
+        }
+        return true;
+    }
+
+    public static function normalize_bot_api_url($url)
+    {
+        $url = trim((string) $url);
+        if (!$url) {
+            return '';
+        }
+
+        if (!preg_match('#^https?://#i', $url)) {
+            $url = 'http://' . $url;
+        }
+
+        $url = untrailingslashit($url);
+        $known_suffixes = array('/health', '/wordpress/status', '/wordpress/profile', '/wordpress/role-sync', '/wordpress/message-index', '/wordpress/config-sync', '/wordpress/community-role');
+        foreach ($known_suffixes as $suffix) {
+            if (substr($url, -strlen($suffix)) === $suffix) {
+                $url = substr($url, 0, -strlen($suffix));
+                break;
+            }
+        }
+
+        return untrailingslashit($url);
+    }
+
+    private static function redirect_profile_notice($notice)
+    {
+        wp_safe_redirect(add_query_arg('jas_sp_profile_notice', $notice, wp_get_referer() ?: home_url('/')));
+        exit;
+    }
+
+    private static function effective_total_points($profile)
+    {
+        if (!$profile) {
+            return 0;
+        }
+
+        $total = intval(is_array($profile) ? ($profile['total_points'] ?? 0) : ($profile->total_points ?? 0));
+        $legacy = intval(is_array($profile) ? ($profile['points'] ?? 0) : ($profile->points ?? 0));
+        return $total !== 0 || $legacy === 0 ? $total : $legacy;
+    }
+
+    public static function discord_login($atts = array())
+    {
+        if (is_user_logged_in()) {
+            return '<div class="jas-sp-login-shell"><p class="jas-sp-login-state">' . esc_html__('You are signed in.', 'jas-server-profiles') . '</p></div>';
+        }
+
+        $redirect = esc_url_raw(wp_unslash($_GET['redirect_to'] ?? ''));
+        if (!$redirect) {
+            $redirect = home_url('/');
+        }
+
+        if (!empty($_GET['wplogin'])) {
+            $form = wp_login_form(array(
+                'echo' => false,
+                'redirect' => $redirect,
+                'label_username' => __('Username or Email', 'jas-server-profiles'),
+                'label_password' => __('Password', 'jas-server-profiles'),
+                'label_log_in' => __('Log In', 'jas-server-profiles'),
+                'remember' => true,
+            ));
+
+            return '<div class="jas-sp-login-shell jas-sp-wp-login-shell">'
+                . '<section class="jas-sp-login-card jas-sp-wp-login-card">'
+                . '<div class="jas-sp-login-orb">WP</div>'
+                . '<p class="jas-sp-login-kicker">' . esc_html__('Fallback Access', 'jas-server-profiles') . '</p>'
+                . '<h2>' . esc_html__('WordPress Login', 'jas-server-profiles') . '</h2>'
+                . '<p>' . esc_html__('Use this only for site administrator access.', 'jas-server-profiles') . '</p>'
+                . $form
+                . '<a class="jas-sp-login-small-link" href="' . esc_url(remove_query_arg('wplogin')) . '">' . esc_html__('Use Discord instead', 'jas-server-profiles') . '</a>'
+                . '</section></div>';
+        }
+
+        $client_id = get_option('jas_sp_discord_client_id', '');
+        $discord_url = $client_id ? JAS_SP_Auth::login_url($redirect) : '';
+        return '<div class="jas-sp-login-shell">'
+            . '<section class="jas-sp-login-card">'
+            . '<div class="jas-sp-login-server-rail"><span></span><span></span><span></span></div>'
+            . '<div class="jas-sp-login-mark">JAS</div>'
+            . '<p class="jas-sp-login-kicker">' . esc_html__('JAS Enterprises Community', 'jas-server-profiles') . '</p>'
+            . '<h2>' . esc_html__('Continue with Discord', 'jas-server-profiles') . '</h2>'
+            . '<p>' . esc_html__('Sign in with your Discord account to manage your server profile, roles, and points.', 'jas-server-profiles') . '</p>'
+            . ($discord_url
+                ? '<a class="jas-sp-discord-button jas-sp-login-discord-button" href="' . esc_url($discord_url) . '"><span class="jas-sp-discord-glyph">Discord</span>' . esc_html__('Login with Discord', 'jas-server-profiles') . '</a>'
+                : '<div class="jas-sp-login-warning">' . esc_html__('Discord login is not configured yet.', 'jas-server-profiles') . '</div>')
+            . '<span class="jas-sp-login-footnote">' . esc_html__('Discord is the only public login method for this community.', 'jas-server-profiles') . '</span>'
+            . '</section></div>';
+    }
+
+    public static function handle_dashboard_posts()
+    {
+        if (!empty($_GET['jas_sp_points_export']) && JAS_SP_Auth::current_user_can_manage_server()) {
+            self::export_points_audit_csv();
+        }
+        if (!empty($_GET['jas_sp_messages_export']) && JAS_SP_Auth::current_user_can_manage_server()) {
+            self::export_message_index_csv();
+        }
+
+        if (empty($_POST['jas_sp_front_action']) || !JAS_SP_Auth::current_user_can_manage_server()) {
+            return;
+        }
+
+        check_admin_referer('jas_sp_front_dashboard');
+        global $wpdb;
+
+        $action = sanitize_key($_POST['jas_sp_front_action']);
+        $now = current_time('mysql');
+
+        if ($action === 'settings') {
+            update_option('jas_sp_guild_id', sanitize_text_field(wp_unslash($_POST['guild_id'] ?? '')), false);
+            update_option('jas_sp_bot_token', sanitize_text_field(wp_unslash($_POST['bot_token'] ?? '')), false);
+            update_option('jas_sp_discord_client_id', sanitize_text_field(wp_unslash($_POST['discord_client_id'] ?? '')), false);
+            update_option('jas_sp_discord_client_secret', sanitize_text_field(wp_unslash($_POST['discord_client_secret'] ?? '')), false);
+            update_option('jas_sp_discord_bot_token', sanitize_text_field(wp_unslash($_POST['discord_bot_token'] ?? '')), false);
+            update_option('jas_sp_discord_admin_role_ids', sanitize_text_field(wp_unslash($_POST['discord_admin_role_ids'] ?? '')), false);
+            update_option('jas_sp_bot_api_url', esc_url_raw(self::normalize_bot_api_url(wp_unslash($_POST['bot_api_url'] ?? ''))), false);
+            update_option('jas_sp_bot_api_token', sanitize_text_field(wp_unslash($_POST['bot_api_token'] ?? '')), false);
+            update_option('jas_sp_require_login', !empty($_POST['require_login']) ? 1 : 0, false);
+            self::redirect_with_notice('settings-saved');
+        }
+
+        if ($action === 'bot_api_test') {
+            $result = self::test_bot_api();
+            self::redirect_with_notice(is_wp_error($result) ? 'bot-api-failed' : 'bot-api-connected');
+        }
+
+        if ($action === 'role_group') {
+            $slug = sanitize_title(wp_unslash($_POST['slug'] ?? ''));
+            $label = sanitize_text_field(wp_unslash($_POST['label'] ?? ''));
+            $mode = in_array($_POST['mode'] ?? 'single', array('single', 'multi'), true) ? $_POST['mode'] : 'single';
+            $options = self::build_role_options_from_post();
+
+            if (!$slug || !$label || !$options) {
+                self::redirect_with_notice('invalid-role-group');
+            }
+
+            $wpdb->replace($wpdb->prefix . 'jas_sp_role_groups', array(
+                'slug' => $slug,
+                'label' => $label,
+                'mode' => $mode,
+                'is_community_selectable' => !empty($_POST['is_community_selectable']) ? 1 : 0,
+                'options_json' => wp_json_encode($options),
+                'updated_at' => $now,
+                'created_at' => $now,
+            ));
+            self::redirect_with_notice('role-group-saved');
+        }
+
+        if ($action === 'auto_rule') {
+            $wpdb->insert($wpdb->prefix . 'jas_sp_auto_rules', array(
+                'trigger_role_id' => sanitize_text_field(wp_unslash($_POST['trigger_role_id'] ?? '')),
+                'role_group_slug' => sanitize_title(wp_unslash($_POST['role_group_slug'] ?? '')),
+                'option_value' => sanitize_text_field(wp_unslash($_POST['option_value'] ?? '')),
+                'remove_trigger_role' => !empty($_POST['remove_trigger_role']) ? 1 : 0,
+                'enabled' => !empty($_POST['enabled']) ? 1 : 0,
+                'updated_at' => $now,
+                'created_at' => $now,
+            ));
+            self::redirect_with_notice('auto-rule-saved');
+        }
+
+        if ($action === 'join_default') {
+            $rows = json_decode(get_option('jas_sp_join_defaults', '[]'), true);
+            if (!is_array($rows)) {
+                $rows = array();
+            }
+
+            $rows[] = array(
+                'group_slug' => sanitize_title(wp_unslash($_POST['group_slug'] ?? '')),
+                'option_value' => sanitize_text_field(wp_unslash($_POST['option_value'] ?? '')),
+                'enabled' => !empty($_POST['enabled']) ? 1 : 0,
+            );
+            update_option('jas_sp_join_defaults', wp_json_encode($rows), false);
+            self::redirect_with_notice('join-default-saved');
+        }
+
+        if ($action === 'point_rules') {
+            $rules = self::build_point_rules_from_post();
+            if (!$rules) {
+                self::redirect_with_notice('invalid-point-rules');
+            }
+
+            update_option('jas_sp_point_rules', wp_json_encode($rules), false);
+            self::redirect_with_notice('point-rules-saved');
+        }
+
+        if ($action === 'points') {
+            $discord_user_id = sanitize_text_field(wp_unslash($_POST['discord_user_id'] ?? ''));
+            $amount = abs(intval($_POST['amount'] ?? 0));
+            $transaction_type = sanitize_key(wp_unslash($_POST['transaction_type'] ?? 'earned'));
+            $reason = sanitize_text_field(wp_unslash($_POST['reason'] ?? 'Front-end dashboard adjustment'));
+
+            if (!$discord_user_id || $amount <= 0) {
+                self::redirect_with_notice('invalid-points');
+            }
+
+            $result = JAS_SP_Points::apply_transaction(
+                $discord_user_id,
+                $amount,
+                $transaction_type,
+                $reason,
+                get_user_meta(get_current_user_id(), 'jas_sp_discord_user_id', true),
+                'admin'
+            );
+            if (is_wp_error($result)) {
+                self::redirect_with_notice('invalid-points');
+            }
+            self::redirect_with_notice('points-saved');
+        }
+    }
+
+    private static function redirect_with_notice($notice)
+    {
+        wp_safe_redirect(add_query_arg('jas_sp_notice', $notice, wp_get_referer() ?: home_url('/')));
+        exit;
+    }
+
+    private static function csv_to_array($value)
+    {
+        $value = is_array($value) ? implode(',', $value) : (string) $value;
+        return array_values(array_filter(array_map('sanitize_text_field', array_map('trim', explode(',', $value)))));
+    }
+
+    private static function build_role_options_from_post()
+    {
+        $labels = wp_unslash($_POST['option_label'] ?? array());
+        $values = wp_unslash($_POST['option_value'] ?? array());
+        $role_ids = wp_unslash($_POST['option_role_ids'] ?? array());
+        $descriptions = wp_unslash($_POST['option_description'] ?? array());
+        $locked = wp_unslash($_POST['option_locked'] ?? array());
+        $default_locked = wp_unslash($_POST['option_default_locked'] ?? array());
+        $options = array();
+
+        foreach ((array) $labels as $index => $label) {
+            $label = sanitize_text_field($label);
+            $value = sanitize_title($values[$index] ?? $label);
+            $ids = self::csv_to_array($role_ids[$index] ?? '');
+            if (!$label || !$value || !$ids) {
+                continue;
+            }
+
+            $options[] = array(
+                'label' => $label,
+                'value' => $value,
+                'roleIds' => $ids,
+                'description' => sanitize_text_field($descriptions[$index] ?? ''),
+                'locked' => !empty($locked[$index]),
+                'defaultLocked' => !empty($default_locked[$index]),
+            );
+        }
+
+        return $options;
+    }
+
+    private static function default_point_rules()
+    {
+        return array(
+            array('id' => 'forum-author-50', 'label' => 'Forum thread author bonus', 'event_type' => 'forum_thread_author', 'amount' => 50, 'channel_ids' => array(), 'category_ids' => array(), 'cooldown_seconds' => 0, 'enabled' => true),
+            array('id' => 'forum-reply-30', 'label' => 'Forum reply bonus', 'event_type' => 'forum_thread_reply', 'amount' => 30, 'channel_ids' => array(), 'category_ids' => array(), 'cooldown_seconds' => 0, 'enabled' => true),
+            array('id' => 'weekly-five-posts-three-days-10', 'label' => 'Weekly post-days bonus', 'event_type' => 'weekly_post_days', 'amount' => 10, 'threshold_count' => 5, 'threshold_days' => 3, 'source_event_types' => array('post'), 'channel_ids' => array(), 'category_ids' => array(), 'enabled' => true),
+        );
+    }
+
+    private static function get_point_rules_for_display()
+    {
+        $rules = json_decode(get_option('jas_sp_point_rules', '[]'), true);
+        return is_array($rules) && $rules ? $rules : self::default_point_rules();
+    }
+
+    private static function build_point_rules_from_post()
+    {
+        $labels = wp_unslash($_POST['point_rule_label'] ?? array());
+        $event_types = wp_unslash($_POST['point_rule_event_type'] ?? array());
+        $amounts = wp_unslash($_POST['point_rule_amount'] ?? array());
+        $channel_ids = wp_unslash($_POST['point_rule_channel_ids'] ?? array());
+        $category_ids = wp_unslash($_POST['point_rule_category_ids'] ?? array());
+        $cooldowns = wp_unslash($_POST['point_rule_cooldown_seconds'] ?? array());
+        $thresholds = wp_unslash($_POST['point_rule_threshold_count'] ?? array());
+        $threshold_days = wp_unslash($_POST['point_rule_threshold_days'] ?? array());
+        $source_events = wp_unslash($_POST['point_rule_source_event_types'] ?? array());
+        $enabled = wp_unslash($_POST['point_rule_enabled'] ?? array());
+        $allowed_event_types = array('post', 'forum_thread_author', 'forum_thread_reply', 'weekly_threshold', 'weekly_post_days');
+        $rules = array();
+
+        foreach ((array) $labels as $index => $label) {
+            $label = sanitize_text_field($label);
+            $amount = intval($amounts[$index] ?? 0);
+            if (!$label || $amount === 0) {
+                continue;
+            }
+
+            $event_type = sanitize_key($event_types[$index] ?? 'post');
+            if (!in_array($event_type, $allowed_event_types, true)) {
+                $event_type = 'post';
+            }
+
+            $rules[] = array(
+                'id' => sanitize_title($label) . '-' . $index,
+                'label' => $label,
+                'event_type' => $event_type,
+                'amount' => $amount,
+                'channel_ids' => self::csv_to_array($channel_ids[$index] ?? ''),
+                'category_ids' => self::csv_to_array($category_ids[$index] ?? ''),
+                'cooldown_seconds' => max(0, intval($cooldowns[$index] ?? 0)),
+                'threshold_count' => max(1, intval($thresholds[$index] ?? 5)),
+                'threshold_days' => max(1, min(7, intval($threshold_days[$index] ?? 1))),
+                'source_event_types' => self::csv_to_array($source_events[$index] ?? 'post'),
+                'enabled' => !empty($enabled[$index]),
+            );
+        }
+
+        return $rules;
+    }
+
+    private static function role_options_fields($options = array())
+    {
+        if (!$options) {
+            $options = array(
+                array('label' => 'Builder', 'value' => 'builder', 'roleIds' => array('123', '456'), 'description' => 'Adds multiple Discord roles from one selection'),
+                array('label' => 'Trader', 'value' => 'trader', 'roleIds' => array('789'), 'description' => ''),
+            );
+        }
+        while (count($options) < 6) {
+            $options[] = array();
+        }
+
+        ob_start();
+        ?>
+        <div class="jas-sp-visual-config">
+            <span><?php esc_html_e('Role Options', 'jas-server-profiles'); ?></span>
+            <?php foreach ($options as $index => $option) : ?>
+                <div class="jas-sp-config-row">
+                    <input type="text" name="option_label[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($option['label'] ?? ''); ?>" placeholder="<?php esc_attr_e('Option label', 'jas-server-profiles'); ?>">
+                    <input type="text" name="option_value[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($option['value'] ?? ''); ?>" placeholder="<?php esc_attr_e('option-value', 'jas-server-profiles'); ?>">
+                    <?php $option_role_ids = $option['roleIds'] ?? array(); $option_role_ids = is_array($option_role_ids) ? $option_role_ids : array($option_role_ids); ?>
+                    <input type="text" name="option_role_ids[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $option_role_ids)); ?>" placeholder="<?php esc_attr_e('Role IDs, comma separated', 'jas-server-profiles'); ?>">
+                    <input type="text" name="option_description[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($option['description'] ?? ''); ?>" placeholder="<?php esc_attr_e('Description', 'jas-server-profiles'); ?>">
+                    <label class="jas-sp-check"><input type="checkbox" name="option_locked[<?php echo esc_attr($index); ?>]" <?php checked(!empty($option['locked'])); ?>> <?php esc_html_e('Locked', 'jas-server-profiles'); ?></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="option_default_locked[<?php echo esc_attr($index); ?>]" <?php checked(!empty($option['defaultLocked'])); ?>> <?php esc_html_e('Default', 'jas-server-profiles'); ?></label>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+
+    private static function point_rules_fields($rules)
+    {
+        $event_options = array(
+            'post' => __('Regular channel post', 'jas-server-profiles'),
+            'forum_thread_author' => __('Forum post authoring', 'jas-server-profiles'),
+            'forum_thread_reply' => __('Forum reply', 'jas-server-profiles'),
+            'weekly_post_days' => __('Server weekly post-days bonus', 'jas-server-profiles'),
+            'weekly_threshold' => __('Legacy weekly total bonus', 'jas-server-profiles'),
+        );
+
+        ob_start();
+        ?>
+        <div class="jas-sp-visual-config jas-sp-point-rules-builder" data-next-index="<?php echo esc_attr(count($rules)); ?>">
+            <span><?php esc_html_e('Point Assignment Rules', 'jas-server-profiles'); ?></span>
+            <div class="jas-sp-point-rule-list">
+            <?php foreach ($rules as $index => $rule) : ?>
+                <div class="jas-sp-config-row jas-sp-config-row-points">
+                    <label><span><?php esc_html_e('Rule Label', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_label[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['label'] ?? ''); ?>" placeholder="<?php esc_attr_e('Example: Forum author bonus', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Event Type', 'jas-server-profiles'); ?></span><select name="point_rule_event_type[<?php echo esc_attr($index); ?>]">
+                            <?php foreach ($event_options as $value => $label) : ?>
+                                <option value="<?php echo esc_attr($value); ?>" <?php selected($rule['event_type'] ?? 'post', $value); ?>><?php echo esc_html($label); ?></option>
+                            <?php endforeach; ?>
+                        </select></label>
+                    <label><span><?php esc_html_e('Points', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_amount[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['amount'] ?? ''); ?>" placeholder="<?php esc_attr_e('50', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Required Posts', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_count[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['threshold_count'] ?? 5); ?>" min="1" placeholder="<?php esc_attr_e('5', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Required Days', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_days[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['threshold_days'] ?? 1); ?>" min="1" max="7" placeholder="<?php esc_attr_e('3', 'jas-server-profiles'); ?>"></label>
+                    <?php $source_events = $rule['source_event_types'] ?? array('post'); $source_events = is_array($source_events) ? $source_events : array($source_events); ?>
+                    <?php $channel_ids = $rule['channel_ids'] ?? array(); $channel_ids = is_array($channel_ids) ? $channel_ids : array($channel_ids); ?>
+                    <?php $category_ids = $rule['category_ids'] ?? array(); $category_ids = is_array($category_ids) ? $category_ids : array($category_ids); ?>
+                    <label><span><?php esc_html_e('Source Events / Legacy Only', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_source_event_types[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $source_events)); ?>" placeholder="<?php esc_attr_e('post, forum_thread_reply', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Channel IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_channel_ids[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $channel_ids)); ?>" placeholder="<?php esc_attr_e('Comma-separated channels', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Category IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_category_ids[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $category_ids)); ?>" placeholder="<?php esc_attr_e('Comma-separated categories', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Cooldown Seconds', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_cooldown_seconds[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['cooldown_seconds'] ?? 0); ?>" min="0" placeholder="<?php esc_attr_e('0', 'jas-server-profiles'); ?>"></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="point_rule_enabled[<?php echo esc_attr($index); ?>]" <?php checked(!array_key_exists('enabled', $rule) || !empty($rule['enabled'])); ?>> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
+                </div>
+            <?php endforeach; ?>
+            </div>
+            <template class="jas-sp-point-rule-template">
+                <div class="jas-sp-config-row jas-sp-config-row-points">
+                    <label><span><?php esc_html_e('Rule Label', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_label[__index__]" value="" placeholder="<?php esc_attr_e('Example: Forum author bonus', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Event Type', 'jas-server-profiles'); ?></span><select name="point_rule_event_type[__index__]">
+                            <?php foreach ($event_options as $value => $label) : ?>
+                                <option value="<?php echo esc_attr($value); ?>" <?php selected($value, 'weekly_post_days'); ?>><?php echo esc_html($label); ?></option>
+                            <?php endforeach; ?>
+                        </select></label>
+                    <label><span><?php esc_html_e('Points', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_amount[__index__]" value="" placeholder="<?php esc_attr_e('50', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Required Posts', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_count[__index__]" value="5" min="1" placeholder="<?php esc_attr_e('5', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Required Days', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_days[__index__]" value="3" min="1" max="7" placeholder="<?php esc_attr_e('3', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Source Events / Legacy Only', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_source_event_types[__index__]" value="post" placeholder="<?php esc_attr_e('post, forum_thread_reply', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Channel IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_channel_ids[__index__]" value="" placeholder="<?php esc_attr_e('Comma-separated channels', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Category IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_category_ids[__index__]" value="" placeholder="<?php esc_attr_e('Comma-separated categories', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Cooldown Seconds', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_cooldown_seconds[__index__]" value="0" min="0" placeholder="<?php esc_attr_e('0', 'jas-server-profiles'); ?>"></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="point_rule_enabled[__index__]" checked> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
+                </div>
+            </template>
+            <button type="button" class="jas-sp-add-point-rule"><?php esc_html_e('New Rule', 'jas-server-profiles'); ?></button>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+
+    private static function role_options_summary($json)
+    {
+        $options = json_decode($json, true);
+        if (!is_array($options) || !$options) {
+            return 'No options';
+        }
+
+        return implode('; ', array_map(function ($option) {
+            $role_ids = $option['roleIds'] ?? array();
+            $role_ids = is_array($role_ids) ? $role_ids : array($role_ids);
+            return ($option['label'] ?? $option['value'] ?? 'Option') . ' (' . implode(', ', $role_ids) . ')';
+        }, $options));
+    }
+
+    private static function points_audit_filters()
+    {
+        return array(
+            'discord_user_id' => sanitize_text_field(wp_unslash($_GET['points_user'] ?? '')),
+            'reason' => sanitize_text_field(wp_unslash($_GET['points_reason'] ?? '')),
+            'transaction_type' => sanitize_key(wp_unslash($_GET['points_type'] ?? '')),
+            'date_from' => sanitize_text_field(wp_unslash($_GET['points_from'] ?? '')),
+            'date_to' => sanitize_text_field(wp_unslash($_GET['points_to'] ?? '')),
+        );
+    }
+
+    private static function points_audit_rows($limit = 100)
+    {
+        global $wpdb;
+        $filters = self::points_audit_filters();
+        $where = array('1=1');
+        $params = array();
+
+        if ($filters['discord_user_id']) {
+            $where[] = 'l.discord_user_id = %s';
+            $params[] = $filters['discord_user_id'];
+        }
+        if ($filters['reason']) {
+            $where[] = 'l.reason LIKE %s';
+            $params[] = '%' . $wpdb->esc_like($filters['reason']) . '%';
+        }
+        if (in_array($filters['transaction_type'], array('earned', 'redeemed', 'deduction'), true)) {
+            $where[] = 'l.transaction_type = %s';
+            $params[] = $filters['transaction_type'];
+        }
+        if ($filters['date_from']) {
+            $where[] = 'l.created_at >= %s';
+            $params[] = $filters['date_from'] . ' 00:00:00';
+        }
+        if ($filters['date_to']) {
+            $where[] = 'l.created_at <= %s';
+            $params[] = $filters['date_to'] . ' 23:59:59';
+        }
+
+        $sql = "SELECT l.*, p.discord_username, p.display_name
+                FROM {$wpdb->prefix}jas_sp_points_log l
+                LEFT JOIN {$wpdb->prefix}jas_sp_profiles p ON p.discord_user_id = l.discord_user_id
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY l.created_at DESC, l.id DESC
+                LIMIT %d";
+        $params[] = max(1, min(1000, intval($limit)));
+
+        return $wpdb->get_results($wpdb->prepare($sql, $params));
+    }
+
+    private static function export_points_audit_csv()
+    {
+        $rows = self::points_audit_rows(1000);
+        nocache_headers();
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename=points-audit-' . gmdate('Y-m-d') . '.csv');
+        $out = fopen('php://output', 'w');
+        fputcsv($out, array('Date', 'Discord User ID', 'Display Name', 'Type', 'Delta', 'Reason', 'Actor Discord ID', 'Total Before', 'Total After', 'Lifetime After', 'Redeemed After', 'Deductions After', 'Source'));
+        foreach ($rows as $row) {
+            fputcsv($out, array(
+                $row->created_at,
+                $row->discord_user_id,
+                $row->display_name ?: $row->discord_username,
+                $row->transaction_type,
+                $row->delta,
+                $row->reason,
+                $row->actor_discord_id,
+                $row->total_before,
+                $row->total_after,
+                $row->lifetime_after,
+                $row->redeemed_after,
+                $row->deductions_after,
+                $row->source,
+            ));
+        }
+        fclose($out);
+        exit;
+    }
+
+    private static function message_index_filters()
+    {
+        return array(
+            'users' => self::csv_to_array(wp_unslash($_GET['message_users'] ?? '')),
+            'channel' => sanitize_text_field(wp_unslash($_GET['message_channel'] ?? '')),
+            'sort' => sanitize_key(wp_unslash($_GET['message_sort'] ?? 'posted_desc')),
+        );
+    }
+
+    public static function sync_message_index_from_bot($user_ids = array())
+    {
+        global $wpdb;
+        $bot_api_url = self::normalize_bot_api_url(get_option('jas_sp_bot_api_url', ''));
+        $bot_api_token = get_option('jas_sp_bot_api_token', get_option('jas_sp_bot_token', ''));
+        if (!$bot_api_url || !$bot_api_token) {
+            return new WP_Error('missing_bot_api', 'Bot API URL and token are required.');
+        }
+
+        $url = add_query_arg(array(
+            'discord_user_ids' => implode(',', array_map('sanitize_text_field', $user_ids)),
+            'limit' => 1000,
+        ), $bot_api_url . '/wordpress/message-index');
+        $response = wp_remote_get($url, array(
+            'timeout' => 20,
+            'headers' => array('x-jas-bot-token' => $bot_api_token),
+        ));
+        if (is_wp_error($response)) {
+            return $response;
+        }
+        if (wp_remote_retrieve_response_code($response) < 200 || wp_remote_retrieve_response_code($response) >= 300) {
+            return new WP_Error('bot_message_index_failed', wp_remote_retrieve_body($response));
+        }
+
+        $body = json_decode(wp_remote_retrieve_body($response), true);
+        $imported = 0;
+        if (!empty($body['loggingStartedAt'])) {
+            update_option('jas_sp_message_logging_started_at', sanitize_text_field($body['loggingStartedAt']), false);
+        }
+
+        foreach (($body['records'] ?? array()) as $record) {
+            $message_id = sanitize_text_field($record['messageId'] ?? $record['message_id'] ?? '');
+            if (!$message_id) {
+                continue;
+            }
+            $posted_at_raw = $record['postedAt'] ?? $record['posted_at'] ?? '';
+            $posted_at = $posted_at_raw ? gmdate('Y-m-d H:i:s', strtotime($posted_at_raw)) : current_time('mysql');
+            $data = array(
+                'discord_message_id' => $message_id,
+                'discord_channel_id' => sanitize_text_field($record['channelId'] ?? $record['channel_id'] ?? ''),
+                'discord_channel_name' => sanitize_text_field($record['channelName'] ?? $record['channel_name'] ?? ''),
+                'discord_author_id' => sanitize_text_field($record['authorId'] ?? $record['author_id'] ?? ''),
+                'discord_author_name' => sanitize_text_field($record['authorName'] ?? $record['author_name'] ?? ''),
+                'discord_author_avatar' => esc_url_raw($record['authorAvatar'] ?? $record['author_avatar'] ?? ''),
+                'message_type' => sanitize_key($record['messageType'] ?? $record['message_type'] ?? 'message'),
+                'message_content' => sanitize_textarea_field($record['messageContent'] ?? $record['message_content'] ?? ''),
+                'jump_url' => esc_url_raw($record['jumpUrl'] ?? $record['jump_url'] ?? ''),
+                'posted_at' => $posted_at,
+                'cached_at' => current_time('mysql'),
+            );
+            $existing = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}jas_sp_message_index WHERE discord_message_id = %s", $message_id));
+            if ($existing) {
+                $wpdb->update($wpdb->prefix . 'jas_sp_message_index', $data, array('discord_message_id' => $message_id));
+            } else {
+                $wpdb->insert($wpdb->prefix . 'jas_sp_message_index', $data);
+            }
+            $imported++;
+        }
+
+        update_option('jas_sp_last_message_index_sync', wp_json_encode(array(
+            'ok' => true,
+            'imported' => $imported,
+            'requested_users' => array_values(array_map('sanitize_text_field', $user_ids)),
+            'logging_started_at' => sanitize_text_field($body['loggingStartedAt'] ?? ''),
+            'checked_at' => current_time('mysql'),
+        )), false);
+
+        return array(
+            'imported' => $imported,
+            'logging_started_at' => sanitize_text_field($body['loggingStartedAt'] ?? ''),
+        );
+    }
+
+    private static function message_index_rows($limit = 250)
+    {
+        global $wpdb;
+        $filters = self::message_index_filters();
+        $sync = self::sync_message_index_from_bot($filters['users']);
+        if (is_wp_error($sync)) {
+            update_option('jas_sp_last_message_index_sync', wp_json_encode(array(
+                'ok' => false,
+                'error' => $sync->get_error_message(),
+                'requested_users' => array_values($filters['users']),
+                'checked_at' => current_time('mysql'),
+            )), false);
+        }
+        $where = array('1=1');
+        $params = array();
+        $logging_started_at = get_option('jas_sp_message_logging_started_at', '');
+        if ($logging_started_at && strtotime($logging_started_at)) {
+            $where[] = 'posted_at >= %s';
+            $params[] = gmdate('Y-m-d H:i:s', strtotime($logging_started_at));
+        }
+        if ($filters['users']) {
+            $placeholders = implode(',', array_fill(0, count($filters['users']), '%s'));
+            $where[] = "discord_author_id IN ({$placeholders})";
+            $params = array_merge($params, $filters['users']);
+        }
+        if ($filters['channel']) {
+            $where[] = '(discord_channel_id = %s OR discord_channel_name LIKE %s)';
+            $params[] = $filters['channel'];
+            $params[] = '%' . $wpdb->esc_like($filters['channel']) . '%';
+        }
+        $order = 'posted_at DESC';
+        if ($filters['sort'] === 'posted_asc') {
+            $order = 'posted_at ASC';
+        } elseif ($filters['sort'] === 'user') {
+            $order = 'discord_author_name ASC, posted_at DESC';
+        } elseif ($filters['sort'] === 'channel') {
+            $order = 'discord_channel_name ASC, posted_at DESC';
+        }
+        $sql = "SELECT * FROM {$wpdb->prefix}jas_sp_message_index WHERE " . implode(' AND ', $where) . " ORDER BY {$order} LIMIT %d";
+        $params[] = max(1, min(1000, intval($limit)));
+        return $wpdb->get_results($wpdb->prepare($sql, $params));
+    }
+
+    private static function export_message_index_csv()
+    {
+        $rows = self::message_index_rows(1000);
+        nocache_headers();
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename=discord-message-index-' . gmdate('Y-m-d') . '.csv');
+        $out = fopen('php://output', 'w');
+        fputcsv($out, array('Author', 'Timestamp', 'Channel', 'Message'));
+        foreach ($rows as $row) {
+            fputcsv($out, array($row->discord_author_name ?: $row->discord_author_id, $row->posted_at, $row->discord_channel_name ?: $row->discord_channel_id, $row->message_content));
+        }
+        fclose($out);
+        exit;
+    }
+
+    public static function dashboard()
+    {
+        if (!is_user_logged_in()) {
+            return self::discord_login();
+        }
+
+        if (!JAS_SP_Auth::current_user_can_manage_server()) {
+            return '<div class="jas-sp-notice">' . esc_html__('You do not have permission to manage server settings.', 'jas-server-profiles') . '</div>';
+        }
+
+        global $wpdb;
+        $groups = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_role_groups ORDER BY label ASC");
+        $rules = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_auto_rules ORDER BY id DESC LIMIT 50");
+        $profiles = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_profiles ORDER BY (CASE WHEN total_points <> 0 OR points = 0 THEN total_points ELSE points END) DESC, updated_at DESC LIMIT 50");
+        $points_audit = self::points_audit_rows(100);
+        $message_rows = self::message_index_rows(250);
+        $bulk_actions = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_bulk_actions ORDER BY id DESC LIMIT 8");
+        $total_profiles = intval($wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}jas_sp_profiles"));
+        $total_points = intval($wpdb->get_var("SELECT COALESCE(SUM(CASE WHEN total_points <> 0 OR points = 0 THEN total_points ELSE points END), 0) FROM {$wpdb->prefix}jas_sp_profiles"));
+        $join_defaults = json_decode(get_option('jas_sp_join_defaults', '[]'), true);
+        if (!is_array($join_defaults)) {
+            $join_defaults = array();
+        }
+        $point_rules = self::get_point_rules_for_display();
+        $notice = sanitize_text_field(wp_unslash($_GET['jas_sp_notice'] ?? ''));
+        $last_bot_api_test = json_decode(get_option('jas_sp_last_bot_api_test', '{}'), true);
+        if (!is_array($last_bot_api_test)) {
+            $last_bot_api_test = array();
+        }
+        $last_role_sync = json_decode(get_option('jas_sp_last_role_sync', '{}'), true);
+        if (!is_array($last_role_sync)) {
+            $last_role_sync = array();
+        }
+        $last_message_index_sync = json_decode(get_option('jas_sp_last_message_index_sync', '{}'), true);
+        if (!is_array($last_message_index_sync)) {
+            $last_message_index_sync = array();
+        }
+        $message_logging_started_at = get_option('jas_sp_message_logging_started_at', '');
+
+        ob_start();
+        ?>
+        <div class="jas-sp-dashboard">
+            <header class="jas-sp-dashboard-header">
+                <h2><?php esc_html_e('Server Management', 'jas-server-profiles'); ?></h2>
+                <p><?php esc_html_e('Manage Discord login, points, selectable roles, inherited roles, and bot sync from the front end.', 'jas-server-profiles'); ?></p>
+            </header>
+
+            <section class="jas-sp-overview-grid">
+                <article><span><?php esc_html_e('Members', 'jas-server-profiles'); ?></span><strong><?php echo esc_html($total_profiles); ?></strong></article>
+                <article><span><?php esc_html_e('Role Groups', 'jas-server-profiles'); ?></span><strong><?php echo esc_html(count($groups)); ?></strong></article>
+                <article><span><?php esc_html_e('Auto Rules', 'jas-server-profiles'); ?></span><strong><?php echo esc_html(count($rules)); ?></strong></article>
+                <article><span><?php esc_html_e('Total Points', 'jas-server-profiles'); ?></span><strong><?php echo esc_html($total_points); ?></strong></article>
+            </section>
+
+            <section class="jas-sp-quick-actions">
+                <a href="<?php echo esc_url(get_permalink(get_option('jas_sp_profile_page_id')) ?: home_url('/server-profile/')); ?>"><?php esc_html_e('View Profile Page', 'jas-server-profiles'); ?></a>
+                <a href="<?php echo esc_url(get_permalink(get_option('jas_sp_login_page_id')) ?: home_url('/community-login/')); ?>"><?php esc_html_e('View Login Page', 'jas-server-profiles'); ?></a>
+                <a href="<?php echo esc_url(rest_url('jas/v1/role-groups')); ?>"><?php esc_html_e('Role Groups API', 'jas-server-profiles'); ?></a>
+            </section>
+
+            <?php if ($notice) : ?>
+                <div class="jas-sp-notice"><?php echo esc_html(str_replace('-', ' ', ucfirst($notice))); ?></div>
+            <?php endif; ?>
+
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Access and Discord Login', 'jas-server-profiles'); ?></h3>
+                <form method="post">
+                    <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                    <input type="hidden" name="jas_sp_front_action" value="settings">
+                    <label><span><?php esc_html_e('Discord Guild ID', 'jas-server-profiles'); ?></span><input type="text" name="guild_id" value="<?php echo esc_attr(get_option('jas_sp_guild_id', '')); ?>"></label>
+                    <label><span><?php esc_html_e('Shared Bot API Token', 'jas-server-profiles'); ?></span><input type="text" name="bot_token" value="<?php echo esc_attr(get_option('jas_sp_bot_token', '')); ?>"></label>
+                    <label><span><?php esc_html_e('Discord OAuth Client ID', 'jas-server-profiles'); ?></span><input type="text" name="discord_client_id" value="<?php echo esc_attr(get_option('jas_sp_discord_client_id', '')); ?>"></label>
+                    <label><span><?php esc_html_e('Discord OAuth Client Secret', 'jas-server-profiles'); ?></span><input type="password" name="discord_client_secret" value="<?php echo esc_attr(get_option('jas_sp_discord_client_secret', '')); ?>" autocomplete="new-password"></label>
+                    <label><span><?php esc_html_e('Discord Bot Token', 'jas-server-profiles'); ?></span><input type="password" name="discord_bot_token" value="<?php echo esc_attr(get_option('jas_sp_discord_bot_token', '')); ?>" autocomplete="new-password"></label>
+                    <label><span><?php esc_html_e('Discord Admin Role IDs', 'jas-server-profiles'); ?></span><input type="text" name="discord_admin_role_ids" value="<?php echo esc_attr(get_option('jas_sp_discord_admin_role_ids', '')); ?>" placeholder="123,456"></label>
+                    <label><span><?php esc_html_e('Redirect URL', 'jas-server-profiles'); ?></span><input type="text" readonly value="<?php echo esc_attr(JAS_SP_Auth::redirect_uri()); ?>"></label>
+                    <label><span><?php esc_html_e('Bot API URL', 'jas-server-profiles'); ?></span><input type="url" name="bot_api_url" value="<?php echo esc_attr(get_option('jas_sp_bot_api_url', '')); ?>" placeholder="https://your-wispbyte-bot.example.com"></label>
+                    <label><span><?php esc_html_e('Bot API Token', 'jas-server-profiles'); ?></span><input type="text" name="bot_api_token" value="<?php echo esc_attr(get_option('jas_sp_bot_api_token', get_option('jas_sp_bot_token', ''))); ?>"></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="require_login" <?php checked(get_option('jas_sp_require_login', 1), 1); ?>> <?php esc_html_e('Require sign-in before site access', 'jas-server-profiles'); ?></label>
+                    <button type="submit"><?php esc_html_e('Save Settings', 'jas-server-profiles'); ?></button>
+                </form>
+                <form method="post" class="jas-sp-inline-action">
+                    <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                    <input type="hidden" name="jas_sp_front_action" value="bot_api_test">
+                    <button type="submit"><?php esc_html_e('Test Bot API Connection', 'jas-server-profiles'); ?></button>
+                </form>
+                <?php if ($last_bot_api_test) : ?>
+                    <div class="jas-sp-debug">
+                        <strong><?php esc_html_e('Last Bot API Test', 'jas-server-profiles'); ?></strong>
+                        <code><?php echo esc_html(wp_json_encode($last_bot_api_test)); ?></code>
+                    </div>
+                <?php endif; ?>
+                <?php if ($last_role_sync) : ?>
+                    <div class="jas-sp-debug">
+                        <strong><?php esc_html_e('Last Role Sync', 'jas-server-profiles'); ?></strong>
+                        <code><?php echo esc_html(wp_json_encode($last_role_sync)); ?></code>
+                    </div>
+                <?php endif; ?>
+            </section>
+
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Recent Bot Activity', 'jas-server-profiles'); ?></h3>
+                <?php echo self::table(array('Action', 'Actor', 'Result', 'Created'), array_map(function ($row) {
+                    return array($row->action_type, $row->actor, $row->result, $row->created_at);
+                }, $bulk_actions)); ?>
+            </section>
+
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Admin Chat Logs', 'jas-server-profiles'); ?></h3>
+                <div class="jas-sp-log-meta">
+                    <span><?php printf(esc_html__('Logging from: %s', 'jas-server-profiles'), esc_html($message_logging_started_at ?: __('Waiting for bot sync', 'jas-server-profiles'))); ?></span>
+                    <?php if ($last_message_index_sync) : ?>
+                        <span><?php printf(esc_html__('Last pull: %s', 'jas-server-profiles'), esc_html($last_message_index_sync['checked_at'] ?? __('Unknown', 'jas-server-profiles'))); ?></span>
+                        <?php if (isset($last_message_index_sync['imported'])) : ?>
+                            <span><?php printf(esc_html__('Records received: %s', 'jas-server-profiles'), esc_html($last_message_index_sync['imported'])); ?></span>
+                        <?php endif; ?>
+                        <?php if (empty($last_message_index_sync['ok']) && !empty($last_message_index_sync['error'])) : ?>
+                            <span class="jas-sp-log-error"><?php echo esc_html($last_message_index_sync['error']); ?></span>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                </div>
+                <form method="get" class="jas-sp-filter-form">
+                    <label><span><?php esc_html_e('User IDs', 'jas-server-profiles'); ?></span><input type="text" name="message_users" value="<?php echo esc_attr($_GET['message_users'] ?? ''); ?>" placeholder="<?php esc_attr_e('Comma-separated Discord IDs', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Channel', 'jas-server-profiles'); ?></span><input type="text" name="message_channel" value="<?php echo esc_attr($_GET['message_channel'] ?? ''); ?>" placeholder="<?php esc_attr_e('Channel ID or name', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Sort', 'jas-server-profiles'); ?></span><select name="message_sort"><option value="posted_desc" <?php selected($_GET['message_sort'] ?? '', 'posted_desc'); ?>><?php esc_html_e('Newest first', 'jas-server-profiles'); ?></option><option value="posted_asc" <?php selected($_GET['message_sort'] ?? '', 'posted_asc'); ?>><?php esc_html_e('Oldest first', 'jas-server-profiles'); ?></option><option value="user" <?php selected($_GET['message_sort'] ?? '', 'user'); ?>><?php esc_html_e('User', 'jas-server-profiles'); ?></option><option value="channel" <?php selected($_GET['message_sort'] ?? '', 'channel'); ?>><?php esc_html_e('Channel', 'jas-server-profiles'); ?></option></select></label>
+                    <button type="submit"><?php esc_html_e('Pull Chat Logs', 'jas-server-profiles'); ?></button>
+                    <button type="submit" name="jas_sp_messages_export" value="1"><?php esc_html_e('Export CSV', 'jas-server-profiles'); ?></button>
+                </form>
+                <div class="jas-sp-message-index">
+                    <?php if (!$message_rows) : ?>
+                        <div class="jas-sp-message-empty"><?php esc_html_e('No cached Discord messages found for this filter yet.', 'jas-server-profiles'); ?></div>
+                    <?php endif; ?>
+                    <?php foreach ($message_rows as $message_row) : ?>
+                        <article class="jas-sp-message-row">
+                            <img src="<?php echo esc_url($message_row->discord_author_avatar); ?>" alt="">
+                            <div>
+                                <header>
+                                    <strong><?php echo esc_html($message_row->discord_author_name ?: $message_row->discord_author_id); ?></strong>
+                                    <span><?php echo esc_html($message_row->posted_at); ?></span>
+                                </header>
+                                <p class="jas-sp-message-channel">#<?php echo esc_html($message_row->discord_channel_name ?: $message_row->discord_channel_id); ?></p>
+                                <?php if ($message_row->message_content) : ?>
+                                    <p><?php echo esc_html($message_row->message_content); ?></p>
+                                <?php endif; ?>
+                                <a href="<?php echo esc_url($message_row->jump_url); ?>" target="_blank" rel="noopener"><?php esc_html_e('View on Discord', 'jas-server-profiles'); ?></a>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Role Groups', 'jas-server-profiles'); ?></h3>
+                <form method="post">
+                    <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                    <input type="hidden" name="jas_sp_front_action" value="role_group">
+                    <label><span><?php esc_html_e('Slug', 'jas-server-profiles'); ?></span><input type="text" name="slug" required></label>
+                    <label><span><?php esc_html_e('Label', 'jas-server-profiles'); ?></span><input type="text" name="label" required></label>
+                    <label><span><?php esc_html_e('Mode', 'jas-server-profiles'); ?></span><select name="mode"><option value="single">Single option</option><option value="multi">Multiple options</option></select></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="is_community_selectable" checked> <?php esc_html_e('Community selectable', 'jas-server-profiles'); ?></label>
+                    <?php echo self::role_options_fields(); ?>
+                    <button type="submit"><?php esc_html_e('Save Role Group', 'jas-server-profiles'); ?></button>
+                </form>
+
+                <?php echo self::table(array('Label', 'Slug', 'Mode', 'Selectable', 'Options'), array_map(function ($group) {
+                    return array($group->label, $group->slug, $group->mode, $group->is_community_selectable ? 'Yes' : 'No', self::role_options_summary($group->options_json));
+                }, $groups)); ?>
+            </section>
+
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Auto-Add Inherited Roles', 'jas-server-profiles'); ?></h3>
+                <form method="post">
+                    <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                    <input type="hidden" name="jas_sp_front_action" value="auto_rule">
+                    <label><span><?php esc_html_e('Trigger Role ID', 'jas-server-profiles'); ?></span><input type="text" name="trigger_role_id" required></label>
+                    <label><span><?php esc_html_e('Role Group Slug', 'jas-server-profiles'); ?></span><input type="text" name="role_group_slug" required></label>
+                    <label><span><?php esc_html_e('Option Value', 'jas-server-profiles'); ?></span><input type="text" name="option_value" required></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="remove_trigger_role"> <?php esc_html_e('Remove trigger role after applying bundle', 'jas-server-profiles'); ?></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="enabled" checked> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
+                    <button type="submit"><?php esc_html_e('Add Rule', 'jas-server-profiles'); ?></button>
+                </form>
+
+                <?php echo self::table(array('Trigger Role', 'Group', 'Option', 'Remove Trigger', 'Enabled'), array_map(function ($rule) {
+                    return array($rule->trigger_role_id, $rule->role_group_slug, $rule->option_value, $rule->remove_trigger_role ? 'Yes' : 'No', $rule->enabled ? 'Yes' : 'No');
+                }, $rules)); ?>
+            </section>
+
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('New Member Join Defaults', 'jas-server-profiles'); ?></h3>
+                <form method="post">
+                    <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                    <input type="hidden" name="jas_sp_front_action" value="join_default">
+                    <label><span><?php esc_html_e('Role Group Slug', 'jas-server-profiles'); ?></span><input type="text" name="group_slug" required></label>
+                    <label><span><?php esc_html_e('Option Value', 'jas-server-profiles'); ?></span><input type="text" name="option_value" required></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="enabled" checked> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
+                    <button type="submit"><?php esc_html_e('Add Join Default', 'jas-server-profiles'); ?></button>
+                </form>
+
+                <?php echo self::table(array('Group', 'Option', 'Enabled'), array_map(function ($rule) {
+                    return array($rule['group_slug'] ?? '', $rule['option_value'] ?? '', !empty($rule['enabled']) ? 'Yes' : 'No');
+                }, $join_defaults)); ?>
+            </section>
+
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Points', 'jas-server-profiles'); ?></h3>
+                <form method="post">
+                    <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                    <input type="hidden" name="jas_sp_front_action" value="point_rules">
+                    <?php echo self::point_rules_fields($point_rules); ?>
+                    <button type="submit"><?php esc_html_e('Save Point Rules', 'jas-server-profiles'); ?></button>
+                </form>
+
+                <form method="post">
+                    <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                    <input type="hidden" name="jas_sp_front_action" value="points">
+                    <label><span><?php esc_html_e('Discord User ID', 'jas-server-profiles'); ?></span><input type="text" name="discord_user_id" required></label>
+                    <label><span><?php esc_html_e('Transaction Type', 'jas-server-profiles'); ?></span><select name="transaction_type"><option value="earned"><?php esc_html_e('Earned', 'jas-server-profiles'); ?></option><option value="redeemed"><?php esc_html_e('Redeemed', 'jas-server-profiles'); ?></option><option value="deduction"><?php esc_html_e('Deduction', 'jas-server-profiles'); ?></option></select></label>
+                    <label><span><?php esc_html_e('Amount', 'jas-server-profiles'); ?></span><input type="number" name="amount" min="1" required></label>
+                    <label><span><?php esc_html_e('Reason', 'jas-server-profiles'); ?></span><input type="text" name="reason" required></label>
+                    <button type="submit"><?php esc_html_e('Record Point Transaction', 'jas-server-profiles'); ?></button>
+                </form>
+
+                <?php echo self::table(array('Discord User', 'Display Name', 'Lifetime', 'Redeemed', 'Total', 'Deductions'), array_map(function ($profile) {
+                    return array($profile->discord_username ?: $profile->discord_user_id, $profile->display_name, $profile->lifetime_points, $profile->points_redeemed, self::effective_total_points($profile), $profile->deductions);
+                }, $profiles)); ?>
+            </section>
+
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Admin Point Transactions', 'jas-server-profiles'); ?></h3>
+                <form method="get" class="jas-sp-filter-form">
+                    <label><span><?php esc_html_e('Discord User ID', 'jas-server-profiles'); ?></span><input type="text" name="points_user" value="<?php echo esc_attr($_GET['points_user'] ?? ''); ?>"></label>
+                    <label><span><?php esc_html_e('Reason Contains', 'jas-server-profiles'); ?></span><input type="text" name="points_reason" value="<?php echo esc_attr($_GET['points_reason'] ?? ''); ?>"></label>
+                    <label><span><?php esc_html_e('Type', 'jas-server-profiles'); ?></span><select name="points_type"><option value=""><?php esc_html_e('Any', 'jas-server-profiles'); ?></option><option value="earned" <?php selected($_GET['points_type'] ?? '', 'earned'); ?>><?php esc_html_e('Earned', 'jas-server-profiles'); ?></option><option value="redeemed" <?php selected($_GET['points_type'] ?? '', 'redeemed'); ?>><?php esc_html_e('Redeemed', 'jas-server-profiles'); ?></option><option value="deduction" <?php selected($_GET['points_type'] ?? '', 'deduction'); ?>><?php esc_html_e('Deduction', 'jas-server-profiles'); ?></option></select></label>
+                    <label><span><?php esc_html_e('From', 'jas-server-profiles'); ?></span><input type="date" name="points_from" value="<?php echo esc_attr($_GET['points_from'] ?? ''); ?>"></label>
+                    <label><span><?php esc_html_e('To', 'jas-server-profiles'); ?></span><input type="date" name="points_to" value="<?php echo esc_attr($_GET['points_to'] ?? ''); ?>"></label>
+                    <button type="submit"><?php esc_html_e('Filter Audit', 'jas-server-profiles'); ?></button>
+                    <button type="submit" name="jas_sp_points_export" value="1"><?php esc_html_e('Export CSV', 'jas-server-profiles'); ?></button>
+                </form>
+                <?php echo self::table(array('Date', 'User', 'Type', 'Delta', 'Reason', 'Total After'), array_map(function ($row) {
+                    return array($row->created_at, $row->display_name ?: $row->discord_username ?: $row->discord_user_id, $row->transaction_type, $row->delta, $row->reason, $row->total_after);
+                }, $points_audit)); ?>
+            </section>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+
+    private static function table($headers, $rows)
+    {
+        ob_start();
+        ?>
+        <div class="jas-sp-table-wrap">
+            <table class="jas-sp-table">
+                <thead><tr><?php foreach ($headers as $header) : ?><th><?php echo esc_html($header); ?></th><?php endforeach; ?></tr></thead>
+                <tbody>
+                <?php if (empty($rows)) : ?>
+                    <tr><td colspan="<?php echo esc_attr(count($headers)); ?>"><?php esc_html_e('No records yet.', 'jas-server-profiles'); ?></td></tr>
+                <?php endif; ?>
+                <?php foreach ($rows as $row) : ?>
+                    <tr><?php foreach ($row as $cell) : ?><td><?php echo esc_html($cell); ?></td><?php endforeach; ?></tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+}

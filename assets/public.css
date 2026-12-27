@@ -1,0 +1,1417 @@
+body,
+button,
+input,
+select,
+textarea,
+.site,
+.wp-site-blocks {
+    font-family: "Ginto", "Ginto Nord", Inter, "gg sans", "Noto Sans", Arial, sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+strong,
+b {
+    font-family: "Ginto Nord Black", "Ginto Nord", "Ginto", "Arial Black", Impact, Arial, sans-serif;
+}
+
+.jas-sp-profile,
+.jas-sp-dashboard,
+.jas-sp-profile * ,
+.jas-sp-dashboard * {
+    box-sizing: border-box;
+}
+
+.jas-sp-profile,
+.jas-sp-dashboard {
+    background: #313338;
+    color: #dbdee1;
+    font-family: "Ginto Nord Black", "Ginto Nord", "Ginto", "Arial Black", Impact, Inter, "gg sans", "Noto Sans", Arial, sans-serif;
+    min-height: 620px;
+}
+
+.jas-sp-profile {
+    border: 1px solid #111214;
+    border-radius: 0;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28);
+    overflow: hidden;
+    position: relative;
+}
+
+.jas-sp-profile::before,
+.jas-sp-dashboard::before {
+    background: #1e1f22;
+    bottom: 0;
+    content: "";
+    left: 0;
+    position: absolute;
+    top: 0;
+    width: 72px;
+    z-index: 0;
+}
+
+.jas-sp-profile::after,
+.jas-sp-dashboard::after {
+    background: #2b2d31;
+    bottom: 0;
+    border-right: 1px solid #1e1f22;
+    content: "";
+    left: 72px;
+    position: absolute;
+    top: 0;
+    width: 232px;
+    z-index: 0;
+}
+
+.jas-sp-profile > *,
+.jas-sp-dashboard > * {
+    position: relative;
+}
+
+.jas-sp-profile-banner {
+    background:
+        linear-gradient(90deg, rgba(88, 101, 242, 0.78), rgba(49, 51, 56, 0.84)),
+        #313338;
+    border-bottom: 1px solid #1e1f22;
+    border-left: 304px solid transparent;
+    height: 96px;
+    position: relative;
+}
+
+.jas-sp-profile-banner::before,
+.jas-sp-dashboard-header::after {
+    color: #f2f3f5;
+    content: "JAS Community";
+    font-size: 15px;
+    font-weight: 800;
+    left: 92px;
+    position: absolute;
+    top: 16px;
+}
+
+.jas-sp-profile-banner::after {
+    color: #949ba4;
+    content: "# server-profile";
+    font-size: 13px;
+    font-weight: 700;
+    left: 92px;
+    position: absolute;
+    top: 52px;
+}
+
+.jas-sp-profile-main {
+    align-items: flex-end;
+    display: grid;
+    gap: 12px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 0 18px 16px 326px;
+}
+
+.jas-sp-avatar {
+    background: #232428;
+    border: 6px solid #313338;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #1e1f22;
+    height: 84px;
+    margin-top: -28px;
+    object-fit: cover;
+    width: 84px;
+}
+
+.jas-sp-profile-copy {
+    min-width: 0;
+    padding-top: 12px;
+}
+
+.jas-sp-kicker,
+.jas-sp-profile-copy p,
+.jas-sp-dashboard-header p {
+    color: #b5bac1;
+    margin: 0;
+}
+
+.jas-sp-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0;
+    text-transform: uppercase;
+}
+
+.jas-sp-profile h2,
+.jas-sp-dashboard h2 {
+    color: #f2f3f5;
+    font-size: 22px;
+    line-height: 1.1;
+    margin: 3px 0 4px;
+}
+
+.jas-sp-profile h3,
+.jas-sp-panel h3 {
+    color: #f2f3f5;
+    font-size: 16px;
+    line-height: 1.25;
+    margin: 0 0 10px;
+}
+
+.jas-sp-profile > h3 {
+    padding: 0 18px 0 326px;
+    position: relative;
+}
+
+.jas-sp-profile > h3::before {
+    color: #949ba4;
+    content: "CHANNELS";
+    font-size: 11px;
+    font-weight: 800;
+    left: 92px;
+    position: absolute;
+    top: 2px;
+}
+
+.jas-sp-profile > h3::after {
+    background: #404249;
+    border-radius: 4px;
+    color: #f2f3f5;
+    content: "# community-roles";
+    font-size: 14px;
+    font-weight: 700;
+    left: 88px;
+    padding: 7px 10px;
+    position: absolute;
+    top: 24px;
+    width: 192px;
+}
+
+.jas-sp-stat-pill {
+    align-items: center;
+    background: #232428;
+    border: 1px solid #3f4147;
+    border-radius: 8px;
+    display: grid;
+    justify-items: end;
+    min-width: 88px;
+    padding: 9px 11px;
+}
+
+.jas-sp-stat-pill span {
+    color: #b5bac1;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.jas-sp-stat-pill strong {
+    color: #f2f3f5;
+    font-size: 20px;
+    line-height: 1;
+}
+
+.jas-sp-role-group {
+    background: #2b2d31;
+    border: 0;
+    border-radius: 0;
+    margin: 10px 18px 0 326px;
+    padding: 12px 0;
+}
+
+.jas-sp-role-group-head {
+    align-items: center;
+    border-bottom: 1px solid #3f4147;
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+}
+
+.jas-sp-role-group h4 {
+    color: #f2f3f5;
+    font-size: 13px;
+    margin: 0;
+}
+
+.jas-sp-role-group-head > span {
+    background: #1e1f22;
+    border-radius: 999px;
+    color: #b5bac1;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 8px;
+}
+
+.jas-sp-role-list {
+    display: grid;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.jas-sp-role-list li {
+    display: block;
+    max-width: 100%;
+}
+
+.jas-sp-role-toggle {
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    color: #dbdee1;
+    cursor: pointer;
+    display: grid;
+    gap: 8px;
+    grid-template-columns: auto minmax(0, 1fr);
+    max-width: 100%;
+    min-height: 46px;
+    padding: 8px 10px;
+    transition: background 140ms ease, border-color 140ms ease;
+}
+
+.jas-sp-role-toggle:hover {
+    background: #35373c;
+    border-color: transparent;
+}
+
+.jas-sp-role-toggle.is-locked {
+    cursor: not-allowed;
+    opacity: 0.62;
+}
+
+.jas-sp-role-toggle.is-locked:hover {
+    background: transparent;
+    border-color: transparent;
+}
+
+.jas-sp-role-toggle input {
+    height: 1px;
+    opacity: 0;
+    position: absolute;
+    width: 1px;
+}
+
+.jas-sp-role-dot {
+    align-self: center;
+    background: #1e1f22;
+    border: 2px solid #80848e;
+    border-radius: 50%;
+    height: 18px;
+    width: 18px;
+}
+
+.jas-sp-role-toggle input:checked + .jas-sp-role-dot {
+    background: #23a559;
+    border-color: #23a559;
+    box-shadow: inset 0 0 0 4px #313338;
+}
+
+.jas-sp-role-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.jas-sp-role-list strong {
+    color: #fff;
+}
+
+.jas-sp-role-list em {
+    color: #b5bac1;
+    font-style: normal;
+}
+
+.jas-sp-role-list small {
+    color: #f0b232;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.jas-sp-role-actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 14px 18px 18px 326px;
+}
+
+.jas-sp-role-actions span {
+    color: #b5bac1;
+    font-size: 12px;
+}
+
+.jas-sp-discord-button,
+.jas-sp-dashboard button {
+    align-items: center;
+    background: #5865f2;
+    border: 0;
+    border-radius: 6px;
+    color: #fff;
+    cursor: pointer;
+    display: inline-flex;
+    font-weight: 800;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 13px;
+    text-decoration: none;
+    transition: background 140ms ease, transform 140ms ease;
+}
+
+.jas-sp-role-actions button {
+    align-items: center;
+    background: #5865f2;
+    border: 0;
+    border-radius: 6px;
+    color: #fff;
+    cursor: pointer;
+    display: inline-flex;
+    font-weight: 800;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 13px;
+}
+
+.jas-sp-discord-button:hover,
+.jas-sp-dashboard button:hover {
+    background: #4752c4;
+    color: #fff;
+    transform: translateY(-1px);
+}
+
+.jas-sp-login-shell {
+    align-items: center;
+    background: #1c1d22ff;
+    color: #dbdee1;
+    display: grid;
+    font-family: "Ginto Nord Black", "Ginto Nord", "Ginto", "Arial Black", Impact, Inter, "gg sans", "Noto Sans", Arial, sans-serif;
+    min-height: min(720px, 100vh);
+    overflow: hidden;
+    padding: 28px;
+    position: relative;
+}
+
+.jas-sp-login-shell::before {
+    background: #1e1f22;
+    bottom: 0;
+    content: "";
+    left: 0;
+    position: absolute;
+    top: 0;
+    width: 76px;
+}
+
+.jas-sp-login-shell::after {
+    background: #2b2d31;
+    bottom: 0;
+    content: "";
+    left: 76px;
+    position: absolute;
+    top: 0;
+    width: 230px;
+}
+
+.jas-sp-login-card {
+    background: #313338;
+    border: 1px solid #111214;
+    border-radius: 8px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.42);
+    justify-self: center;
+    max-width: 520px;
+    padding: 34px;
+    position: relative;
+    text-align: center;
+    width: min(100%, 520px);
+    z-index: 1;
+}
+
+.jas-sp-login-server-rail {
+    display: grid;
+    gap: 12px;
+    left: -252px;
+    position: absolute;
+    top: 18px;
+    width: 52px;
+}
+
+.jas-sp-login-server-rail span,
+.jas-sp-login-mark,
+.jas-sp-login-orb {
+    align-items: center;
+    background: #5865f2;
+    border-radius: 50%;
+    color: #fff;
+    display: inline-flex;
+    font-size: 12px;
+    font-weight: 900;
+    height: 52px;
+    justify-content: center;
+    width: 52px;
+}
+
+.jas-sp-login-server-rail span:nth-child(2) {
+    background: #23a559;
+}
+
+.jas-sp-login-server-rail span:nth-child(3) {
+    background: #404249;
+}
+
+.jas-sp-login-mark,
+.jas-sp-login-orb {
+    box-shadow: 0 0 0 8px #1c1d22ff;
+    font-size: 14px;
+    margin-bottom: 18px;
+}
+
+.jas-sp-login-kicker {
+    color: #b5bac1;
+    font-size: 12px;
+    font-weight: 900;
+    margin: 0 0 8px;
+    text-transform: uppercase;
+}
+
+.jas-sp-login-card h2 {
+    color: #f2f3f5;
+    font-size: 32px;
+    line-height: 1;
+    margin: 0 0 12px;
+}
+
+.jas-sp-login-card p {
+    color: #b5bac1;
+    font-size: 15px;
+    line-height: 1.5;
+    margin: 0 auto 20px;
+    max-width: 390px;
+}
+
+.jas-sp-login-discord-button {
+    font-size: 15px;
+    gap: 10px;
+    min-height: 48px;
+    padding: 0 20px;
+    width: 100%;
+}
+
+.jas-sp-discord-glyph {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    font-size: 11px;
+    padding: 4px 8px;
+}
+
+.jas-sp-login-footnote,
+.jas-sp-login-small-link {
+    color: #949ba4;
+    display: block;
+    font-size: 12px;
+    margin-top: 14px;
+}
+
+.jas-sp-login-warning {
+    background: rgba(240, 178, 50, 0.12);
+    border: 1px solid rgba(240, 178, 50, 0.38);
+    border-radius: 6px;
+    color: #f0b232;
+    font-size: 13px;
+    font-weight: 900;
+    padding: 12px;
+}
+
+.jas-sp-wp-login-card {
+    max-width: 460px;
+    text-align: left;
+}
+
+.jas-sp-wp-login-card .jas-sp-login-orb {
+    margin-left: 0;
+}
+
+.jas-sp-wp-login-card h2,
+.jas-sp-wp-login-card p {
+    text-align: left;
+}
+
+.jas-sp-wp-login-card form {
+    display: grid;
+    gap: 12px;
+}
+
+.jas-sp-wp-login-card label {
+    color: #f2f3f5;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 900;
+}
+
+.jas-sp-wp-login-card input[type="text"],
+.jas-sp-wp-login-card input[type="password"] {
+    background: #1e1f22;
+    border: 1px solid #3f4147;
+    border-radius: 6px;
+    color: #f2f3f5;
+    min-height: 42px;
+    padding: 8px 10px;
+    width: 100%;
+}
+
+.jas-sp-wp-login-card input[type="submit"] {
+    background: #5865f2;
+    border: 0;
+    border-radius: 6px;
+    color: #fff;
+    cursor: pointer;
+    font-weight: 900;
+    min-height: 42px;
+}
+
+.jas-sp-wp-login-card .login-remember label {
+    align-items: center;
+    display: flex;
+    flex-direction: row;
+}
+
+.jas-sp-login-state {
+    background: #2b2d31;
+    border: 1px solid #3f4147;
+    border-radius: 8px;
+    color: #dbdee1;
+    padding: 10px;
+}
+
+.jas-sp-dashboard {
+    background: #313338;
+    border: 1px solid #111214;
+    border-radius: 0;
+    display: grid;
+    gap: 12px;
+    padding: 14px 14px 14px 326px;
+    position: relative;
+}
+
+.jas-sp-dashboard-header {
+    background: #313338;
+    border: 0;
+    border-bottom: 1px solid #1e1f22;
+    border-radius: 0;
+    margin: -14px -14px 0 -22px;
+    padding: 14px 16px;
+    position: relative;
+}
+
+.jas-sp-dashboard-header::before {
+    background: #5865f2;
+    border-radius: 50%;
+    content: "";
+    height: 34px;
+    left: -254px;
+    position: absolute;
+    top: 14px;
+    width: 34px;
+}
+
+.jas-sp-dashboard-header::after {
+    left: -234px;
+}
+
+.jas-sp-dashboard-header h2 {
+    margin-top: 0;
+}
+
+.jas-sp-overview-grid {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.jas-sp-overview-grid article {
+    background: #2b2d31;
+    border: 1px solid #3f4147;
+    border-radius: 4px;
+    padding: 12px;
+}
+
+.jas-sp-overview-grid span {
+    color: #b5bac1;
+    display: block;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+}
+
+.jas-sp-overview-grid strong {
+    color: #f2f3f5;
+    display: block;
+    font-size: 24px;
+    line-height: 1.1;
+    margin-top: 4px;
+}
+
+.jas-sp-quick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.jas-sp-quick-actions a {
+    background: #2b2d31;
+    border: 1px solid #3f4147;
+    border-radius: 4px;
+    color: #dbdee1;
+    font-weight: 800;
+    padding: 8px 10px;
+    text-decoration: none;
+}
+
+.jas-sp-quick-actions a:hover {
+    background: #5865f2;
+    border-color: #5865f2;
+    color: #fff;
+}
+
+.jas-sp-panel {
+    background: #2b2d31;
+    border: 1px solid #3f4147;
+    border-radius: 4px;
+    padding: 14px;
+}
+
+.jas-sp-panel:nth-of-type(odd) {
+    background: #2b2d31;
+}
+
+.jas-sp-panel form {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.jas-sp-panel .jas-sp-inline-action {
+    display: block;
+    margin-top: 10px;
+}
+
+.jas-sp-panel label {
+    color: #dbdee1;
+    min-width: 0;
+}
+
+.jas-sp-panel label span {
+    color: #b5bac1;
+    display: block;
+    font-size: 11px;
+    font-weight: 800;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+}
+
+.jas-sp-panel input,
+.jas-sp-panel select,
+.jas-sp-panel textarea {
+    background: #1e1f22;
+    border: 1px solid #111214;
+    border-radius: 6px;
+    color: #f2f3f5;
+    min-height: 34px;
+    padding: 7px 9px;
+    width: 100%;
+}
+
+.jas-sp-panel input::placeholder,
+.jas-sp-panel textarea::placeholder {
+    color: #72767d;
+}
+
+.jas-sp-panel textarea {
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    grid-column: 1 / -1;
+}
+
+.jas-sp-panel input:focus,
+.jas-sp-panel select:focus,
+.jas-sp-panel textarea:focus {
+    border-color: #5865f2;
+    box-shadow: 0 0 0 3px rgba(88, 101, 242, 0.24);
+    outline: 0;
+}
+
+.jas-sp-panel button {
+    justify-self: start;
+}
+
+.jas-sp-check {
+    align-items: center;
+    display: flex;
+    gap: 7px;
+}
+
+.jas-sp-check input {
+    min-height: auto;
+    width: auto;
+}
+
+.jas-sp-notice {
+    background: rgba(88, 101, 242, 0.15);
+    border: 1px solid rgba(88, 101, 242, 0.45);
+    border-radius: 8px;
+    color: #f2f3f5;
+    padding: 10px;
+}
+
+.jas-sp-profile-notice {
+    background: rgba(35, 165, 89, 0.16);
+    border: 1px solid rgba(35, 165, 89, 0.45);
+    border-radius: 8px;
+    color: #f2f3f5;
+    margin: 0 18px 12px 326px;
+    padding: 10px;
+}
+
+.jas-sp-table-wrap {
+    margin-top: 10px;
+    overflow-x: auto;
+}
+
+.jas-sp-table {
+    border-collapse: collapse;
+    color: #dbdee1;
+    min-width: 560px;
+    width: 100%;
+}
+
+.jas-sp-table th,
+.jas-sp-table td {
+    border-bottom: 1px solid #3f4147;
+    padding: 8px 9px;
+    text-align: left;
+}
+
+.jas-sp-table th {
+    color: #b5bac1;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+}
+
+.jas-sp-table tbody tr:hover {
+    background: #313338;
+}
+
+@media (max-width: 720px) {
+    .jas-sp-profile-main,
+    .jas-sp-panel form {
+        grid-template-columns: 1fr;
+    }
+
+    .jas-sp-profile::before,
+    .jas-sp-profile::after,
+    .jas-sp-dashboard::before,
+    .jas-sp-dashboard::after {
+        display: none;
+    }
+
+    .jas-sp-profile-banner {
+        border-left: 0;
+    }
+
+    .jas-sp-profile-banner::before,
+    .jas-sp-profile-banner::after,
+    .jas-sp-dashboard-header::after {
+        display: none;
+    }
+
+    .jas-sp-profile-main {
+        align-items: start;
+        padding-left: 18px;
+    }
+
+    .jas-sp-stat-pill {
+        justify-items: start;
+        width: 100%;
+    }
+
+    .jas-sp-overview-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .jas-sp-profile > h3,
+    .jas-sp-role-group,
+    .jas-sp-role-actions,
+    .jas-sp-profile-notice {
+        margin-left: 18px;
+        padding-left: 0;
+    }
+
+    .jas-sp-profile > h3 {
+        padding-left: 18px;
+    }
+
+    .jas-sp-profile > h3::before,
+    .jas-sp-profile > h3::after {
+        display: none;
+    }
+
+    .jas-sp-dashboard {
+        padding: 14px;
+    }
+
+    .jas-sp-dashboard-header {
+        margin: -14px -14px 0;
+    }
+
+    .jas-sp-dashboard-header::before {
+        display: none;
+    }
+}
+
+@media (max-width: 460px) {
+    .jas-sp-overview-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Presentation-style Discord profile panel */
+.jas-sp-profile {
+    align-items: center;
+    background: #1b1c22;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    color: #f7f7f8;
+    display: flex;
+    flex-direction: column;
+    font-family: "Ginto Nord Black", "Ginto Nord", "Ginto", "Arial Black", Impact, Inter, "gg sans", "Noto Sans", Arial, sans-serif;
+    justify-content: flex-start;
+    min-height: 540px;
+    overflow: hidden;
+    padding: 42px 24px 38px;
+    text-align: center;
+}
+
+.jas-sp-profile::before,
+.jas-sp-profile::after,
+.jas-sp-profile-banner,
+.jas-sp-profile-main,
+.jas-sp-avatar,
+.jas-sp-profile-copy,
+.jas-sp-stat-pill {
+    display: none;
+}
+
+.jas-sp-hero {
+    align-items: center;
+    display: grid;
+    gap: 32px;
+    grid-template-columns: 126px minmax(0, 1fr);
+    margin: 0 auto 16px;
+    max-width: 760px;
+    width: 100%;
+}
+
+.jas-sp-discord-mark {
+    align-items: center;
+    background: #f04747;
+    border-radius: 50%;
+    display: flex;
+    height: 118px;
+    justify-content: center;
+    width: 118px;
+}
+
+.jas-sp-discord-mark img {
+    border: 5px solid #fff;
+    border-radius: 50%;
+    display: block;
+    height: 86px;
+    object-fit: cover;
+    width: 86px;
+}
+
+.jas-sp-hero-copy {
+    min-width: 0;
+    text-align: center;
+}
+
+.jas-sp-profile h2 {
+    color: #fff;
+    font-size: clamp(42px, 6vw, 64px);
+    line-height: 0.98;
+    margin: 4px 0 22px;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.jas-sp-profile p {
+    color: #fff;
+    font-size: clamp(24px, 3vw, 32px);
+    font-weight: 900;
+    line-height: 1.06;
+    margin: 0;
+}
+
+.jas-sp-community-title {
+    margin-bottom: 2px !important;
+}
+
+.jas-sp-profile > h3 {
+    color: #fff;
+    font-size: clamp(26px, 3.2vw, 34px);
+    line-height: 1;
+    margin: 20px 0 14px;
+    padding: 0;
+}
+
+.jas-sp-profile > h3::before,
+.jas-sp-profile > h3::after {
+    display: none;
+}
+
+.jas-sp-role-toggle-form {
+    max-width: 652px;
+    width: min(652px, 100%);
+}
+
+.jas-sp-select-box {
+    background: transparent;
+    border-radius: 9px;
+    display: grid;
+    gap: 10px;
+    overflow: visible;
+    width: 100%;
+}
+
+.jas-sp-select-head {
+    display: none;
+}
+
+.jas-sp-role-group {
+    background: #5d5e68;
+    border: 0;
+    border-radius: 9px;
+    margin: 0;
+    overflow: hidden;
+    padding: 0;
+}
+
+.jas-sp-role-group-head {
+    align-items: center;
+    background: #555660;
+    border-bottom: 2px solid rgba(0, 0, 0, 0.16);
+    color: #f4f4f5;
+    cursor: pointer;
+    display: flex;
+    font-family: "Ginto Nord Black", "Ginto Nord", "Ginto", "Arial Black", Impact, Inter, Arial, sans-serif;
+    font-size: 18px;
+    font-style: italic;
+    font-weight: 500;
+    justify-content: space-between;
+    letter-spacing: 0;
+    padding: 16px;
+    text-transform: uppercase;
+}
+
+.jas-sp-role-group-head::-webkit-details-marker {
+    display: none;
+}
+
+.jas-sp-role-group-head::after {
+    color: #f4f4f5;
+    content: "v";
+    font-style: normal;
+    font-weight: 900;
+    margin-left: 14px;
+}
+
+.jas-sp-role-group[open] .jas-sp-role-group-head::after {
+    content: "^";
+}
+
+.jas-sp-role-group-head span {
+    color: #fff;
+    font-style: normal;
+    font-weight: 900;
+    text-transform: none;
+}
+
+.jas-sp-role-group-head em {
+    color: #f4f4f5;
+    font-style: italic;
+    font-weight: 500;
+}
+
+.jas-sp-role-list {
+    display: grid;
+    gap: 0;
+}
+
+.jas-sp-role-list li {
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.jas-sp-role-toggle {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    color: #fff;
+    display: grid;
+    gap: 12px;
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-content: stretch;
+    min-height: 38px;
+    padding: 9px 18px;
+    text-align: left;
+}
+
+.jas-sp-role-toggle:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.jas-sp-role-dot {
+    align-self: center;
+    background: #494a54;
+    border: 2px solid rgba(255, 255, 255, 0.72);
+    border-radius: 3px;
+    display: block;
+    height: 18px;
+    width: 18px;
+}
+
+.jas-sp-role-toggle input:checked + .jas-sp-role-dot {
+    background: #5865f2;
+    border-color: #fff;
+    box-shadow: inset 0 0 0 3px #5865f2;
+}
+
+.jas-sp-role-text {
+    display: block;
+    text-align: center;
+}
+
+.jas-sp-role-list strong {
+    color: #fff;
+    display: block;
+    font-size: 18px;
+    font-weight: 900;
+    line-height: 1.15;
+}
+
+.jas-sp-role-list em,
+.jas-sp-role-list small {
+    display: none;
+}
+
+.jas-sp-role-toggle input:checked ~ .jas-sp-role-text strong {
+    color: #ffffff;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+}
+
+.jas-sp-role-actions {
+    align-items: center;
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin: 18px 0 0;
+}
+
+.jas-sp-role-actions button {
+    background: #5865f2;
+    border-radius: 4px;
+    font-family: "Ginto Nord Black", "Ginto Nord", "Ginto", "Arial Black", Impact, Inter, "gg sans", Arial, sans-serif;
+    min-height: 38px;
+}
+
+.jas-sp-role-actions span {
+    color: #c9c9cf;
+    font-family: "Ginto Nord Black", "Ginto Nord", "Ginto", "Arial Black", Impact, Inter, "gg sans", Arial, sans-serif;
+    font-size: 12px;
+}
+
+.jas-sp-profile-notice {
+    font-family: "Ginto Nord Black", "Ginto Nord", "Ginto", "Arial Black", Impact, Inter, "gg sans", Arial, sans-serif;
+    margin: 0 auto 14px;
+    max-width: 652px;
+    width: 100%;
+}
+
+.jas-sp-debug {
+    background: #111214;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    color: #dbdee1;
+    display: grid;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 12px;
+}
+
+.jas-sp-debug code {
+    background: transparent;
+    color: #b5bac1;
+    display: block;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.jas-sp-visual-config {
+    display: grid;
+    gap: 10px;
+    margin: 12px 0 16px;
+}
+
+.jas-sp-visual-config > span {
+    color: #f2f3f5;
+    font-size: 13px;
+    font-weight: 900;
+    text-transform: uppercase;
+}
+
+.jas-sp-point-rule-list {
+    display: grid;
+    gap: 10px;
+}
+
+.jas-sp-config-row {
+    align-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(120px, 1fr)) minmax(180px, 1.4fr) minmax(160px, 1.2fr) auto auto;
+    padding: 10px;
+}
+
+.jas-sp-config-row-points {
+    align-items: end;
+    grid-template-columns: repeat(5, minmax(130px, 1fr));
+}
+
+.jas-sp-config-row > label:not(.jas-sp-check) {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    min-width: 0;
+}
+
+.jas-sp-config-row > label > span {
+    color: #949ba4;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.2;
+    text-transform: uppercase;
+}
+
+.jas-sp-config-row .jas-sp-check {
+    margin: 0;
+}
+
+.jas-sp-filter-form {
+    align-items: end;
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(5, minmax(120px, 1fr)) auto auto;
+    margin-bottom: 14px;
+}
+
+.jas-sp-filter-form label {
+    margin: 0;
+}
+
+.jas-sp-log-meta {
+    align-items: center;
+    color: #949ba4;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 8px;
+    margin: -2px 0 14px;
+}
+
+.jas-sp-log-meta span {
+    background: #232428;
+    border: 1px solid #3f4147;
+    border-radius: 999px;
+    padding: 5px 9px;
+}
+
+.jas-sp-log-meta .jas-sp-log-error {
+    background: rgba(248, 81, 73, 0.12);
+    border-color: rgba(248, 81, 73, 0.4);
+    color: #ffb4ad;
+}
+
+.jas-sp-message-index {
+    display: grid;
+    gap: 2px;
+}
+
+.jas-sp-message-empty,
+.jas-sp-message-row {
+    background: #1c1d22ff;
+    border-radius: 4px;
+    color: #dbdee1;
+}
+
+.jas-sp-message-empty {
+    padding: 14px;
+}
+
+.jas-sp-message-row {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: 42px minmax(0, 1fr);
+    padding: 10px 12px;
+}
+
+.jas-sp-message-row:hover {
+    background: #2b2d31 !important;
+}
+
+.jas-sp-message-row img {
+    background: #313338;
+    border-radius: 50%;
+    height: 42px;
+    object-fit: cover;
+    width: 42px;
+}
+
+.jas-sp-message-row header {
+    align-items: baseline;
+    display: flex;
+    gap: 8px;
+}
+
+.jas-sp-message-row header strong {
+    color: #f2f3f5;
+}
+
+.jas-sp-message-row header span,
+.jas-sp-message-channel {
+    color: #949ba4;
+    font-size: 12px;
+    margin: 0;
+}
+
+.jas-sp-message-row p {
+    color: #dbdee1;
+    margin: 4px 0;
+    overflow-wrap: anywhere;
+}
+
+.jas-sp-message-row a {
+    background: #5865f2;
+    border-radius: 4px;
+    color: #fff;
+    display: inline-block;
+    font-size: 12px;
+    margin-top: 4px;
+    padding: 6px 10px;
+    text-decoration: none;
+}
+
+@media (max-width: 980px) {
+    .jas-sp-login-shell {
+        padding: 18px;
+    }
+
+    .jas-sp-login-shell::before,
+    .jas-sp-login-shell::after,
+    .jas-sp-login-server-rail {
+        display: none;
+    }
+
+    .jas-sp-login-card {
+        padding: 26px 18px;
+    }
+
+    .jas-sp-login-card h2 {
+        font-size: 26px;
+    }
+
+    .jas-sp-config-row,
+    .jas-sp-config-row-points,
+    .jas-sp-filter-form {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 720px) {
+    .jas-sp-profile {
+        min-height: 0;
+        padding: 30px 16px;
+    }
+
+    .jas-sp-hero {
+        gap: 12px;
+        grid-template-columns: 1fr;
+        justify-items: center;
+    }
+
+    .jas-sp-discord-mark {
+        height: 92px;
+        width: 92px;
+    }
+
+    .jas-sp-discord-mark img {
+        height: 66px;
+        width: 66px;
+    }
+
+    .jas-sp-role-actions {
+        flex-direction: column;
+    }
+}
+
+/* App background normalization */
+.jas-sp-profile,
+.jas-sp-dashboard,
+.jas-sp-profile::before,
+.jas-sp-profile::after,
+.jas-sp-dashboard::before,
+.jas-sp-dashboard::after,
+.jas-sp-profile-banner,
+.jas-sp-profile-banner::before,
+.jas-sp-profile-banner::after,
+.jas-sp-dashboard-header,
+.jas-sp-dashboard-header::before,
+.jas-sp-dashboard-header::after,
+.jas-sp-overview-grid article,
+.jas-sp-quick-actions a,
+.jas-sp-panel,
+.jas-sp-panel:nth-of-type(odd),
+.jas-sp-panel input,
+.jas-sp-panel select,
+.jas-sp-panel textarea,
+.jas-sp-visual-config,
+.jas-sp-config-row,
+.jas-sp-filter-form,
+.jas-sp-message-empty,
+.jas-sp-message-row,
+.jas-sp-login-state,
+.jas-sp-notice,
+.jas-sp-profile-notice,
+.jas-sp-debug,
+.jas-sp-stat-pill,
+.jas-sp-role-group,
+.jas-sp-role-group-head,
+.jas-sp-select-box,
+.jas-sp-select-head,
+.jas-sp-role-toggle,
+.jas-sp-role-toggle:hover,
+.jas-sp-role-toggle.is-locked:hover,
+.jas-sp-role-dot,
+.jas-sp-role-toggle input:checked + .jas-sp-role-dot,
+.jas-sp-discord-mark,
+.jas-sp-discord-button,
+.jas-sp-discord-button:hover,
+.jas-sp-dashboard button,
+.jas-sp-dashboard button:hover,
+.jas-sp-role-actions button,
+.jas-sp-role-actions button:hover,
+.jas-sp-table tbody tr:hover {
+    background: #1c1d22ff !important;
+}
