@@ -2,7 +2,12 @@ name: Release WordPress plugin
 
 on:
   push:
+    branches: [main]
+    paths:
+      - jas-server-profiles.php
+      - .github/workflows/wordpress-release.yml
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -10,15 +15,21 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    concurrency: wordpress-release
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Validate version and PHP syntax
+        id: version
         run: |
           set -euo pipefail
           version=$(sed -n 's/^ \* Version: //p' jas-server-profiles.php)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" == "v$version" ]]
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
           grep -Fq "define('JAS_SP_VERSION', '$version');" jas-server-profiles.php
           php -l jas-server-profiles.php
           find includes -name '*.php' -print0 | xargs -0 -n 1 php -l
@@ -32,4 +43,15 @@ jobs:
       - name: Publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/jas-server-profiles.zip --verify-tag --generate-notes --latest
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG is already published."
+            exit 0
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null; then
+            gh release create "$RELEASE_TAG" release/jas-server-profiles.zip --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --latest
+          else
+            gh release create "$RELEASE_TAG" release/jas-server-profiles.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes --latest
+          fi
