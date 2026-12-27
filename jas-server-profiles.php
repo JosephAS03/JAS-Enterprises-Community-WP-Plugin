@@ -6,7 +6,7 @@
  * Author: JAS Enterprises
  * Requires PHP: 7.4
  * Requires at least: 5.8
- * Update URI: https://github.com/JosephAS03/jas-server-profiles
+ * Update URI: https://github.com/JosephAS03/JAS-Enterprises-Community-WP-Plugin
  * Text Domain: jas-server-profiles
  */
 

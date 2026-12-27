@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 
 class JAS_SP_Updates
 {
-    const REPOSITORY = 'JosephAS03/jas-server-profiles';
+    const REPOSITORY = 'JosephAS03/JAS-Enterprises-Community-WP-Plugin';
     const ASSET = 'jas-server-profiles.zip';
 
     public static function init()
