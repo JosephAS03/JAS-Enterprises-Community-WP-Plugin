@@ -954,8 +954,10 @@ class JAS_SP_Shortcodes
         $key = 'jas_sp_point_recovery_' . $user_id;
         if ($action === 'point_recovery_preview') {
             $input = array(
+                'mode' => ($_POST['recovery_mode'] ?? '') === 'all-time' ? 'all-time' : 'range',
                 'from' => sanitize_text_field(wp_unslash($_POST['recovery_from'] ?? '')),
                 'through' => sanitize_text_field(wp_unslash($_POST['recovery_through'] ?? '')),
+                'batchDays' => intval($_POST['recovery_batch_days'] ?? 7),
                 'memberId' => sanitize_text_field(wp_unslash($_POST['recovery_user'] ?? '')),
                 'channelId' => sanitize_text_field(wp_unslash($_POST['recovery_channel'] ?? '')),
             );
@@ -982,6 +984,13 @@ class JAS_SP_Shortcodes
         $selected = array_map('sanitize_text_field', (array) wp_unslash($_POST['recovery_awards'] ?? array()));
         if (empty($preview['token']) || $token !== $preview['token'] || !$selected) {
             self::redirect_with_notice('point-recovery-invalid');
+        }
+        if (empty($_POST['recovery_ack_history'])) {
+            foreach ($preview['awards'] as $award) {
+                if (!empty($award['needsReview']) && in_array(hash('sha256', $award['key']), $selected, true)) {
+                    self::redirect_with_notice('point-recovery-confirm-history');
+                }
+            }
         }
         $actor = get_user_meta($user_id, 'jas_sp_discord_user_id', true);
         $errors = 0;
@@ -1631,6 +1640,7 @@ class JAS_SP_Shortcodes
             'point-scan-failed' => __('Could not complete the points scan.', 'jas-server-profiles'),
             'point-scan-complete' => __('Points scan complete. Review possible missed awards below.', 'jas-server-profiles'),
             'point-recovery-invalid' => __('Select at least one award from a current preview.', 'jas-server-profiles'),
+            'point-recovery-confirm-history' => __('Confirm you reviewed the selected awards with incomplete history before applying them.', 'jas-server-profiles'),
             'point-recovery-complete' => __('Selected awards have been processed.', 'jas-server-profiles'),
             'point-recovery-partial' => __('Some awards or the bot confirmation could not be saved. It is safe to retry the same selection.', 'jas-server-profiles'),
         );
@@ -1677,7 +1687,7 @@ class JAS_SP_Shortcodes
             </header>
             <div class="jas-sp-manager-body">
             <?php if (isset($notices[$notice])) : ?>
-                <p class="jas-sp-feedback" data-error="<?php echo strpos($notice, 'invalid-') === 0 || in_array($notice, array('bot-api-failed', 'point-scan-failed', 'point-recovery-invalid', 'point-recovery-partial'), true) ? 'true' : 'false'; ?>" role="status"><?php echo esc_html($notices[$notice]); ?></p>
+                <p class="jas-sp-feedback" data-error="<?php echo strpos($notice, 'invalid-') === 0 || in_array($notice, array('bot-api-failed', 'point-scan-failed', 'point-recovery-invalid', 'point-recovery-confirm-history', 'point-recovery-partial'), true) ? 'true' : 'false'; ?>" role="status"><?php echo esc_html($notices[$notice]); ?></p>
             <?php endif; ?>
 
             <?php if ($current_view === 'overview') : ?>
@@ -1939,15 +1949,22 @@ class JAS_SP_Shortcodes
         $preview = get_transient('jas_sp_point_recovery_' . get_current_user_id());
         $input = $preview['input'] ?? array();
         $yesterday = gmdate('Y-m-d', time() - DAY_IN_SECONDS);
+        $all_time = ($input['mode'] ?? '') === 'all-time';
+        $window = $preview['window'] ?? array();
+        $needs_review = !empty(array_filter(array_column($preview['awards'] ?? array(), 'needsReview')));
         ?>
         <section class="jas-sp-panel jas-sp-recovery" id="jas-sp-point-recovery">
             <h3><?php esc_html_e('Recover missed points', 'jas-server-profiles'); ?></h3>
             <p class="jas-sp-empty"><?php esc_html_e('Review possible missing awards under the current rules. Older awards without a reliable record may need manual verification.', 'jas-server-profiles'); ?></p>
-            <form method="post">
+            <form method="post" data-recovery-scan>
                 <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
                 <input type="hidden" name="jas_sp_front_action" value="point_recovery_preview">
-                <label><span><?php esc_html_e('From (UTC)', 'jas-server-profiles'); ?></span><input type="date" name="recovery_from" required max="<?php echo esc_attr($yesterday); ?>" value="<?php echo esc_attr($input['from'] ?? $yesterday); ?>"></label>
-                <label><span><?php esc_html_e('Through (UTC)', 'jas-server-profiles'); ?></span><input type="date" name="recovery_through" required max="<?php echo esc_attr($yesterday); ?>" value="<?php echo esc_attr($input['through'] ?? $yesterday); ?>"></label>
+                <label><span><?php esc_html_e('Scan range', 'jas-server-profiles'); ?></span><select name="recovery_mode"><option value="range"><?php esc_html_e('Date range', 'jas-server-profiles'); ?></option><option value="all-time" <?php selected($all_time); ?>><?php esc_html_e('All time', 'jas-server-profiles'); ?></option></select></label>
+                <label data-recovery-range><span><?php esc_html_e('From (UTC)', 'jas-server-profiles'); ?></span><input type="date" name="recovery_from" max="<?php echo esc_attr($yesterday); ?>" value="<?php echo esc_attr(($input['from'] ?? '') ?: $yesterday); ?>"></label>
+                <label><span><?php esc_html_e('Through (UTC)', 'jas-server-profiles'); ?></span><input type="date" name="recovery_through" max="<?php echo esc_attr($yesterday); ?>" value="<?php echo esc_attr($input['through'] ?? $yesterday); ?>"></label>
+                <label data-recovery-all-time><span><?php esc_html_e('Days per batch', 'jas-server-profiles'); ?></span><select name="recovery_batch_days">
+                    <?php foreach (array(1, 3, 7, 14) as $days) : ?><option value="<?php echo esc_attr($days); ?>" <?php selected($input['batchDays'] ?? 7, $days); ?>><?php echo esc_html($days); ?></option><?php endforeach; ?>
+                </select></label>
                 <label><span><?php esc_html_e('Discord user ID (optional)', 'jas-server-profiles'); ?></span><input type="text" inputmode="numeric" name="recovery_user" pattern="[0-9]{17,20}" value="<?php echo esc_attr($input['memberId'] ?? ''); ?>"></label>
                 <label><span><?php esc_html_e('Discord channel ID (optional)', 'jas-server-profiles'); ?></span><input type="text" inputmode="numeric" name="recovery_channel" pattern="[0-9]{17,20}" value="<?php echo esc_attr($input['channelId'] ?? ''); ?>"></label>
                 <button type="submit"><?php esc_html_e('Preview missed points', 'jas-server-profiles'); ?></button>
@@ -1955,6 +1972,9 @@ class JAS_SP_Shortcodes
             <?php if (!empty($preview['error'])) : ?>
                 <p class="jas-sp-feedback" data-error="true"><?php echo esc_html($preview['error']); ?></p>
             <?php elseif (isset($preview['awards'])) : ?>
+                <?php if ($window) : ?>
+                    <p><?php printf(esc_html__('Scanned %1$s through %2$s (UTC). Server history starts %3$s.', 'jas-server-profiles'), esc_html($window['from']), esc_html($window['through']), esc_html($window['oldest'])); ?></p>
+                <?php endif; ?>
                 <p><?php printf(esc_html__('%1$d activities scanned. %2$d possible awards found.', 'jas-server-profiles'), intval($preview['scanned'] ?? 0), count($preview['awards'])); ?></p>
                 <?php if (empty($preview['weeklyIncluded'])) : ?>
                     <p class="jas-sp-empty"><?php esc_html_e('Weekly bonuses require a server-wide scan.', 'jas-server-profiles'); ?></p>
@@ -1971,20 +1991,41 @@ class JAS_SP_Shortcodes
                         <input type="hidden" name="jas_sp_front_action" value="point_recovery_apply">
                         <input type="hidden" name="recovery_token" value="<?php echo esc_attr($preview['token']); ?>">
                         <div class="jas-sp-table-wrap" data-recovery-awards>
-                            <label class="jas-sp-check"><input type="checkbox" data-recovery-select-all> <?php esc_html_e('Select all possible awards', 'jas-server-profiles'); ?></label>
+                            <label class="jas-sp-check" data-recovery-select-label hidden><input type="checkbox" data-recovery-select-all> <?php esc_html_e('Select all awards with retained history', 'jas-server-profiles'); ?></label>
                             <table class="jas-sp-table">
                                 <thead><tr>
-                                    <?php foreach (array(__('Select', 'jas-server-profiles'), __('Member', 'jas-server-profiles'), __('Activity (UTC)', 'jas-server-profiles'), __('Rule', 'jas-server-profiles'), __('Points', 'jas-server-profiles')) as $label) : ?><th scope="col"><?php echo esc_html($label); ?></th><?php endforeach; ?>
+                                    <?php foreach (array(__('Select', 'jas-server-profiles'), __('Member', 'jas-server-profiles'), __('Activity (UTC)', 'jas-server-profiles'), __('Rule', 'jas-server-profiles'), __('Points', 'jas-server-profiles'), __('Award history', 'jas-server-profiles')) as $label) : ?><th scope="col"><?php echo esc_html($label); ?></th><?php endforeach; ?>
                                 </tr></thead>
                                 <tbody>
                                     <?php foreach ($preview['awards'] as $award) : ?>
-                                        <tr><td><input type="checkbox" name="recovery_awards[]" value="<?php echo esc_attr(hash('sha256', $award['key'])); ?>" aria-label="<?php echo esc_attr(sprintf(__('Select %1$d points for %2$s', 'jas-server-profiles'), $award['amount'], $award['name'] ?: $award['userId'])); ?>"></td>
-                                            <td><?php echo esc_html($award['name'] ?: $award['userId']); ?></td><td><?php echo esc_html($award['at']); ?></td><td><?php echo esc_html($award['reason']); ?></td><td><?php echo esc_html($award['amount']); ?></td></tr>
+                                        <tr><td><input type="checkbox" name="recovery_awards[]" <?php echo !empty($award['needsReview']) ? 'data-recovery-review' : ''; ?> value="<?php echo esc_attr(hash('sha256', $award['key'])); ?>" aria-label="<?php echo esc_attr(sprintf(__('Select %1$d points for %2$s', 'jas-server-profiles'), $award['amount'], $award['name'] ?: $award['userId'])); ?>"></td>
+                                            <td><?php echo esc_html($award['name'] ?: $award['userId']); ?></td>
+                                            <td><?php echo esc_html($award['at']); ?>
+                                                <?php if (!empty($award['jumpUrl']) && is_string($award['jumpUrl']) && preg_match('~\Ahttps://discord\.com/channels/\d+/\d+/\d+\z~', $award['jumpUrl'])) : ?>
+                                                    <br><a href="<?php echo esc_url($award['jumpUrl']); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e('View on Discord', 'jas-server-profiles'); ?></a>
+                                                <?php endif; ?>
+                                            </td><td><?php echo esc_html($award['reason']); ?></td><td><?php echo esc_html($award['amount']); ?></td>
+                                            <td><?php echo esc_html(!empty($award['needsReview']) ? __('Needs review', 'jas-server-profiles') : __('Retained', 'jas-server-profiles')); ?></td></tr>
                                     <?php endforeach; ?>
                                 </tbody>
                             </table>
                         </div>
+                        <?php if ($needs_review) : ?>
+                            <label class="jas-sp-check"><input type="checkbox" name="recovery_ack_history" value="1"> <?php esc_html_e('I verified selected awards marked Needs review against the points ledger.', 'jas-server-profiles'); ?></label>
+                        <?php endif; ?>
                         <button type="submit"><?php esc_html_e('Award selected points', 'jas-server-profiles'); ?></button>
+                    </form>
+                <?php endif; ?>
+                <?php if (!empty($window['nextThrough'])) : ?>
+                    <form method="post">
+                        <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                        <input type="hidden" name="jas_sp_front_action" value="point_recovery_preview">
+                        <input type="hidden" name="recovery_mode" value="all-time">
+                        <input type="hidden" name="recovery_through" value="<?php echo esc_attr($window['nextThrough']); ?>">
+                        <input type="hidden" name="recovery_batch_days" value="<?php echo esc_attr($input['batchDays']); ?>">
+                        <input type="hidden" name="recovery_user" value="<?php echo esc_attr($input['memberId']); ?>">
+                        <input type="hidden" name="recovery_channel" value="<?php echo esc_attr($input['channelId']); ?>">
+                        <button class="jas-sp-secondary" type="submit"><?php esc_html_e('Scan earlier batch', 'jas-server-profiles'); ?></button>
                     </form>
                 <?php endif; ?>
             <?php endif; ?>

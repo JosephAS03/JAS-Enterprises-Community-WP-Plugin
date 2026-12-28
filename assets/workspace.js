@@ -61,9 +61,28 @@
         });
         updateRemove();
     });
+    document.querySelectorAll('[data-recovery-scan]').forEach(function (form) {
+        var mode = form.elements.recovery_mode;
+        var from = form.elements.recovery_from;
+        var batch = form.elements.recovery_batch_days;
+        function updateMode() {
+            var allTime = mode.value === 'all-time';
+            from.closest('[data-recovery-range]').hidden = allTime;
+            from.disabled = allTime;
+            from.required = !allTime;
+            form.elements.recovery_through.required = !allTime;
+            batch.closest('[data-recovery-all-time]').hidden = !allTime;
+            batch.disabled = !allTime;
+        }
+        mode.addEventListener('change', updateMode);
+        updateMode();
+    });
+
     document.querySelectorAll('[data-recovery-awards]').forEach(function (table) {
         var master = table.querySelector('[data-recovery-select-all]');
-        var rows = Array.from(table.querySelectorAll('input[name="recovery_awards[]"]'));
+        var rows = Array.from(table.querySelectorAll('input[name="recovery_awards[]"]:not([data-recovery-review])'));
+        if (!rows.length) return;
+        master.closest('[data-recovery-select-label]').hidden = false;
         master.addEventListener('change', function () {
             rows.forEach(function (input) { input.checked = master.checked; });
         });
