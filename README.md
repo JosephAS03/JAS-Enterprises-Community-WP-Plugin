@@ -16,6 +16,8 @@ wp-content/plugins/jas-server-profiles
 
 Activate **JAS Server Profiles**, then open **Server Profiles** in wp-admin.
 
+On **Server Dashboard > Chat Logs**, admins can read message text, expand edit history, filter by edited or deleted status, and export the synced records to CSV. Use the matching bot update with Discord's **Message Content Intent** enabled. Archived text remains visible after a Discord deletion; text never captured by the bot is marked unavailable. If an archive has more records waiting to be imported, use **Pull Chat Logs** again to continue.
+
 The plugin automatically creates these pages on activation, and WordPress admins can recreate or delete them later from **Server Profiles > Shortcode Pages**:
 
 - `/community-login/`

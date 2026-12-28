@@ -1259,6 +1259,7 @@ class JAS_SP_Shortcodes
             'users' => self::csv_to_array(wp_unslash($_GET['message_users'] ?? '')),
             'channel' => sanitize_text_field(wp_unslash($_GET['message_channel'] ?? '')),
             'sort' => sanitize_key(wp_unslash($_GET['message_sort'] ?? 'posted_desc')),
+            'status' => sanitize_key(wp_unslash($_GET['message_status'] ?? '')),
         );
     }
 
@@ -1271,10 +1272,16 @@ class JAS_SP_Shortcodes
             return new WP_Error('missing_bot_api', 'Bot API URL and token are required.');
         }
 
-        $url = add_query_arg(array(
+        $cursor = !$user_ids ? get_option('jas_sp_message_archive_cursor', array()) : array();
+        $query = array(
             'discord_user_ids' => implode(',', array_map('sanitize_text_field', $user_ids)),
-            'limit' => 1000,
-        ), $bot_api_url . '/wordpress/message-index');
+            'limit' => !$user_ids ? 300 : 250,
+        );
+        if (!$user_ids) {
+            $query['after'] = $cursor['position'] ?? 0;
+            $query['archive_id'] = $cursor['id'] ?? '';
+        }
+        $url = add_query_arg($query, $bot_api_url . '/wordpress/message-index');
         $response = wp_remote_get($url, array(
             'timeout' => 20,
             'headers' => array('x-jas-bot-token' => $bot_api_token),
@@ -1283,10 +1290,13 @@ class JAS_SP_Shortcodes
             return $response;
         }
         if (wp_remote_retrieve_response_code($response) < 200 || wp_remote_retrieve_response_code($response) >= 300) {
-            return new WP_Error('bot_message_index_failed', wp_remote_retrieve_body($response));
+            return new WP_Error('bot_message_index_failed', sprintf(__('The bot message API returned HTTP %d.', 'jas-server-profiles'), wp_remote_retrieve_response_code($response)));
         }
 
         $body = json_decode(wp_remote_retrieve_body($response), true);
+        if (!is_array($body['records'] ?? null)) {
+            return new WP_Error('invalid_message_index', __('The bot returned an invalid message archive response.', 'jas-server-profiles'));
+        }
         $imported = 0;
         if (!empty($body['loggingStartedAt'])) {
             update_option('jas_sp_message_logging_started_at', sanitize_text_field($body['loggingStartedAt']), false);
@@ -1297,8 +1307,10 @@ class JAS_SP_Shortcodes
             if (!$message_id) {
                 continue;
             }
-            $posted_at_raw = $record['postedAt'] ?? $record['posted_at'] ?? '';
-            $posted_at = $posted_at_raw ? gmdate('Y-m-d H:i:s', strtotime($posted_at_raw)) : current_time('mysql');
+            $posted_at = self::archive_date($record['postedAt'] ?? $record['posted_at'] ?? '');
+            if (!$posted_at) {
+                continue;
+            }
             $data = array(
                 'discord_message_id' => $message_id,
                 'discord_channel_id' => sanitize_text_field($record['channelId'] ?? $record['channel_id'] ?? ''),
@@ -1307,18 +1319,63 @@ class JAS_SP_Shortcodes
                 'discord_author_name' => sanitize_text_field($record['authorName'] ?? $record['author_name'] ?? ''),
                 'discord_author_avatar' => esc_url_raw($record['authorAvatar'] ?? $record['author_avatar'] ?? ''),
                 'message_type' => sanitize_key($record['messageType'] ?? $record['message_type'] ?? 'message'),
-                'message_content' => sanitize_textarea_field($record['messageContent'] ?? $record['message_content'] ?? ''),
                 'jump_url' => esc_url_raw($record['jumpUrl'] ?? $record['jump_url'] ?? ''),
                 'posted_at' => $posted_at,
                 'cached_at' => current_time('mysql'),
             );
-            $existing = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}jas_sp_message_index WHERE discord_message_id = %s", $message_id));
+            $content = $record['messageContent'] ?? $record['message_content'] ?? null;
+            if (is_string($content) && (!empty($record['contentKnown']) || $content !== '')) {
+                $data['message_content'] = wp_check_invalid_utf8($content);
+                $data['content_known'] = 1;
+            }
+            if (!empty($record['threadTitle'])) {
+                $data['thread_title'] = sanitize_text_field($record['threadTitle']);
+            }
+            foreach (array('edited_at' => 'editedAt', 'deleted_at' => 'deletedAt') as $field => $key) {
+                if ($date = self::archive_date($record[$key] ?? '')) {
+                    $data[$field] = $date;
+                }
+            }
+            if (isset($record['revisions']) && is_array($record['revisions'])) {
+                $revisions = array();
+                foreach ($record['revisions'] as $revision) {
+                    if (is_string($revision['content'] ?? null)) {
+                        $revisions[] = array('at' => self::archive_date($revision['at'] ?? ''), 'content' => wp_check_invalid_utf8($revision['content']));
+                    }
+                }
+                $data['message_revisions'] = wp_json_encode($revisions) ?: '[]';
+            }
+            $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}jas_sp_message_index WHERE discord_message_id = %s", $message_id));
+            if ($existing && isset($data['thread_title']) && !isset($data['message_content'])
+                && empty($existing->thread_title) && $existing->message_type === 'forum_thread_author'
+                && $existing->message_content === $data['thread_title']) {
+                $data['message_content'] = null;
+                $data['content_known'] = 0;
+            }
+            if ($existing && (string) ($existing->edited_at ?? '') > (string) ($data['edited_at'] ?? '')) {
+                unset($data['message_content'], $data['content_known'], $data['edited_at'], $data['message_revisions']);
+            }
             if ($existing) {
-                $wpdb->update($wpdb->prefix . 'jas_sp_message_index', $data, array('discord_message_id' => $message_id));
-            } else {
-                $wpdb->insert($wpdb->prefix . 'jas_sp_message_index', $data);
+                foreach (array('discord_author_id', 'discord_author_name', 'discord_author_avatar', 'jump_url') as $field) {
+                    if ($data[$field] === '') {
+                        unset($data[$field]);
+                    }
+                }
+            }
+            $written = $existing
+                ? $wpdb->update($wpdb->prefix . 'jas_sp_message_index', $data, array('discord_message_id' => $message_id))
+                : $wpdb->insert($wpdb->prefix . 'jas_sp_message_index', $data);
+            if ($written === false) {
+                return new WP_Error('message_index_write_failed', __('WordPress could not save a message archive record.', 'jas-server-profiles'));
             }
             $imported++;
+        }
+
+        if (!$user_ids && !empty($body['archiveId']) && is_numeric($body['nextCursor'] ?? null)) {
+            $latest = get_option('jas_sp_message_archive_cursor', array());
+            if (($latest['id'] ?? '') !== $body['archiveId'] || (int) ($latest['position'] ?? 0) <= (int) $body['nextCursor']) {
+                update_option('jas_sp_message_archive_cursor', array('id' => sanitize_text_field($body['archiveId']), 'position' => (int) $body['nextCursor']), false);
+            }
         }
 
         update_option('jas_sp_last_message_index_sync', wp_json_encode(array(
@@ -1326,6 +1383,8 @@ class JAS_SP_Shortcodes
             'imported' => $imported,
             'requested_users' => array_values(array_map('sanitize_text_field', $user_ids)),
             'logging_started_at' => sanitize_text_field($body['loggingStartedAt'] ?? ''),
+            'content_enabled' => $body['messageContentEnabled'] ?? null,
+            'has_more' => !empty($body['hasMore']),
             'checked_at' => current_time('mysql'),
         )), false);
 
@@ -1335,12 +1394,18 @@ class JAS_SP_Shortcodes
         );
     }
 
-    private static function message_index_rows($limit = 250)
+    private static function archive_date($value)
+    {
+        $timestamp = is_string($value) && $value !== '' ? strtotime($value) : false;
+        return $timestamp === false ? null : gmdate('Y-m-d H:i:s', $timestamp);
+    }
+
+    private static function message_index_rows($limit = 250, $offset = 0, $refresh = true)
     {
         global $wpdb;
         $filters = self::message_index_filters();
-        $sync = self::sync_message_index_from_bot($filters['users']);
-        if (is_wp_error($sync)) {
+        $sync = $refresh ? self::sync_message_index_from_bot() : null;
+        if ($sync && is_wp_error($sync)) {
             update_option('jas_sp_last_message_index_sync', wp_json_encode(array(
                 'ok' => false,
                 'error' => $sync->get_error_message(),
@@ -1365,6 +1430,11 @@ class JAS_SP_Shortcodes
             $params[] = $filters['channel'];
             $params[] = '%' . $wpdb->esc_like($filters['channel']) . '%';
         }
+        if ($filters['status'] === 'deleted') {
+            $where[] = 'deleted_at IS NOT NULL';
+        } elseif ($filters['status'] === 'edited') {
+            $where[] = 'edited_at IS NOT NULL';
+        }
         $order = 'posted_at DESC';
         if ($filters['sort'] === 'posted_asc') {
             $order = 'posted_at ASC';
@@ -1373,21 +1443,32 @@ class JAS_SP_Shortcodes
         } elseif ($filters['sort'] === 'channel') {
             $order = 'discord_channel_name ASC, posted_at DESC';
         }
-        $sql = "SELECT * FROM {$wpdb->prefix}jas_sp_message_index WHERE " . implode(' AND ', $where) . " ORDER BY {$order} LIMIT %d";
-        $params[] = max(1, min(1000, intval($limit)));
+        $sql = "SELECT * FROM {$wpdb->prefix}jas_sp_message_index WHERE " . implode(' AND ', $where) . " ORDER BY {$order}, id DESC LIMIT %d OFFSET %d";
+        $params[] = max(1, intval($limit));
+        $params[] = max(0, intval($offset));
         return $wpdb->get_results($wpdb->prepare($sql, $params));
     }
 
     private static function export_message_index_csv()
     {
-        $rows = self::message_index_rows(1000);
         nocache_headers();
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename=discord-message-index-' . gmdate('Y-m-d') . '.csv');
         $out = fopen('php://output', 'w');
-        fputcsv($out, array('Author', 'Timestamp', 'Channel', 'Message'));
-        foreach ($rows as $row) {
-            fputcsv($out, array($row->discord_author_name ?: $row->discord_author_id, $row->posted_at, $row->discord_channel_name ?: $row->discord_channel_id, $row->message_content));
+        fputcsv($out, array('Author', 'Timestamp (UTC)', 'Channel', 'Message', 'Edited (UTC)', 'Deleted (UTC)', 'Previous versions'));
+        $batch_size = 500;
+        for ($offset = 0; ; $offset += $batch_size) {
+            $rows = self::message_index_rows($batch_size, $offset, $offset === 0);
+            foreach ($rows as $row) {
+                $cells = array($row->discord_author_name ?: $row->discord_author_id, $row->posted_at, $row->discord_channel_name ?: $row->discord_channel_id, $row->message_content, $row->edited_at, $row->deleted_at, $row->message_revisions);
+                fputcsv($out, array_map(function ($value) {
+                    $value = (string) $value;
+                    return preg_match('/^(?:\s*[=+\-@]|[\t\r\n])/', $value) ? "'" . $value : $value;
+                }, $cells), ',', '"', '');
+            }
+            if (count($rows) < $batch_size) {
+                break;
+            }
         }
         fclose($out);
         exit;
@@ -1422,7 +1503,13 @@ class JAS_SP_Shortcodes
         $rules = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_auto_rules ORDER BY id DESC LIMIT 50");
         $profiles = $current_view === 'points' ? $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_profiles ORDER BY (CASE WHEN total_points <> 0 OR points = 0 THEN total_points ELSE points END) DESC, updated_at DESC LIMIT 50") : array();
         $points_audit = $current_view === 'points' ? self::points_audit_rows(100) : array();
-        $message_rows = $current_view === 'chat-logs' ? self::message_index_rows(250) : array();
+        $message_page = max(1, min(100000, intval($_GET['message_page'] ?? 1)));
+        $message_rows = $current_view === 'chat-logs' ? self::message_index_rows(251, ($message_page - 1) * 250) : array();
+        $more_messages = count($message_rows) > 250;
+        if ($more_messages) {
+            array_pop($message_rows);
+        }
+        $message_filters = $current_view === 'chat-logs' ? self::message_index_filters() : array();
         $bulk_actions = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_bulk_actions ORDER BY id DESC LIMIT 8");
         $total_profiles = intval($wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}jas_sp_profiles"));
         $total_points = intval($wpdb->get_var("SELECT COALESCE(SUM(CASE WHEN total_points <> 0 OR points = 0 THEN total_points ELSE points END), 0) FROM {$wpdb->prefix}jas_sp_profiles"));
@@ -1559,12 +1646,23 @@ class JAS_SP_Shortcodes
                         <?php if (empty($last_message_index_sync['ok']) && !empty($last_message_index_sync['error'])) : ?>
                             <span class="jas-sp-log-error"><?php echo esc_html($last_message_index_sync['error']); ?></span>
                         <?php endif; ?>
+                        <?php if (($last_message_index_sync['content_enabled'] ?? null) === false) : ?>
+                            <span class="jas-sp-log-error"><?php esc_html_e('Message Content Intent is off. Some message text is unavailable.', 'jas-server-profiles'); ?></span>
+                        <?php endif; ?>
+                        <?php if (!empty($last_message_index_sync['has_more'])) : ?>
+                            <span><?php esc_html_e('More records are waiting. Pull Chat Logs again to continue importing.', 'jas-server-profiles'); ?></span>
+                        <?php endif; ?>
                     <?php endif; ?>
                 </div>
                 <form method="get" class="jas-sp-filter-form">
                     <?php self::filter_route_fields($view_url); ?>
                     <label><span><?php esc_html_e('User IDs', 'jas-server-profiles'); ?></span><input type="text" name="message_users" value="<?php echo esc_attr($_GET['message_users'] ?? ''); ?>" placeholder="<?php esc_attr_e('Comma-separated Discord IDs', 'jas-server-profiles'); ?>"></label>
                     <label><span><?php esc_html_e('Channel', 'jas-server-profiles'); ?></span><input type="text" name="message_channel" value="<?php echo esc_attr($_GET['message_channel'] ?? ''); ?>" placeholder="<?php esc_attr_e('Channel ID or name', 'jas-server-profiles'); ?>"></label>
+                    <label><span><?php esc_html_e('Status', 'jas-server-profiles'); ?></span><select name="message_status">
+                        <option value=""><?php esc_html_e('All messages', 'jas-server-profiles'); ?></option>
+                        <option value="edited" <?php selected($message_filters['status'], 'edited'); ?>><?php esc_html_e('Edited', 'jas-server-profiles'); ?></option>
+                        <option value="deleted" <?php selected($message_filters['status'], 'deleted'); ?>><?php esc_html_e('Deleted', 'jas-server-profiles'); ?></option>
+                    </select></label>
                     <label><span><?php esc_html_e('Sort', 'jas-server-profiles'); ?></span><select name="message_sort"><option value="posted_desc" <?php selected($_GET['message_sort'] ?? '', 'posted_desc'); ?>><?php esc_html_e('Newest first', 'jas-server-profiles'); ?></option><option value="posted_asc" <?php selected($_GET['message_sort'] ?? '', 'posted_asc'); ?>><?php esc_html_e('Oldest first', 'jas-server-profiles'); ?></option><option value="user" <?php selected($_GET['message_sort'] ?? '', 'user'); ?>><?php esc_html_e('User', 'jas-server-profiles'); ?></option><option value="channel" <?php selected($_GET['message_sort'] ?? '', 'channel'); ?>><?php esc_html_e('Channel', 'jas-server-profiles'); ?></option></select></label>
                     <button type="submit"><?php esc_html_e('Pull Chat Logs', 'jas-server-profiles'); ?></button>
                     <button type="submit" class="jas-sp-secondary" name="jas_sp_messages_export" value="1"><?php echo self::icon('download'); ?><?php esc_html_e('Export CSV', 'jas-server-profiles'); ?></button>
@@ -1578,18 +1676,48 @@ class JAS_SP_Shortcodes
                             <?php if ($message_row->discord_author_avatar) : ?><img src="<?php echo esc_url($message_row->discord_author_avatar); ?>" alt="" loading="lazy" width="40" height="40"><?php endif; ?>
                             <div>
                                 <header>
-                                    <strong><?php echo esc_html($message_row->discord_author_name ?: $message_row->discord_author_id); ?></strong>
+                                    <strong><?php echo esc_html($message_row->discord_author_name ?: ($message_row->discord_author_id ?: __('Unknown author', 'jas-server-profiles'))); ?></strong>
                                     <span><?php echo esc_html($message_row->posted_at); ?></span>
+                                    <?php if (!empty($message_row->edited_at)) : ?><span class="jas-sp-message-state" title="<?php echo esc_attr($message_row->edited_at . ' UTC'); ?>"><?php esc_html_e('Edited', 'jas-server-profiles'); ?></span><?php endif; ?>
+                                    <?php if (!empty($message_row->deleted_at)) : ?><span class="jas-sp-message-state is-deleted" title="<?php echo esc_attr($message_row->deleted_at . ' UTC'); ?>"><?php esc_html_e('Deleted', 'jas-server-profiles'); ?></span><?php endif; ?>
                                 </header>
                                 <p class="jas-sp-message-channel">#<?php echo esc_html($message_row->discord_channel_name ?: $message_row->discord_channel_id); ?></p>
-                                <?php if ($message_row->message_content) : ?>
-                                    <p><?php echo esc_html($message_row->message_content); ?></p>
+                                <?php if (!empty($message_row->thread_title)) : ?><strong><?php echo esc_html($message_row->thread_title); ?></strong><?php endif; ?>
+                                <?php if (isset($message_row->message_content) && $message_row->message_content !== '') : ?>
+                                    <p class="jas-sp-message-body"><?php echo esc_html($message_row->message_content); ?></p>
+                                <?php elseif (empty($message_row->content_known)) : ?>
+                                    <p class="jas-sp-message-missing"><?php esc_html_e('Message text was not captured.', 'jas-server-profiles'); ?></p>
+                                <?php else : ?>
+                                    <p class="jas-sp-message-missing"><?php esc_html_e('No text in this message.', 'jas-server-profiles'); ?></p>
                                 <?php endif; ?>
-                                <a href="<?php echo esc_url($message_row->jump_url); ?>" target="_blank" rel="noopener"><?php esc_html_e('View on Discord', 'jas-server-profiles'); ?></a>
+                                <?php $revisions = json_decode($message_row->message_revisions ?? '[]', true); if ($revisions) : ?>
+                                    <details class="jas-sp-message-history">
+                                        <summary><?php esc_html_e('Edit history', 'jas-server-profiles'); ?></summary>
+                                        <?php foreach ($revisions as $revision) : ?>
+                                            <div><time><?php echo esc_html(($revision['at'] ?? '') . ' UTC'); ?></time><p><?php echo esc_html($revision['content'] !== '' ? $revision['content'] : __('No text', 'jas-server-profiles')); ?></p></div>
+                                        <?php endforeach; ?>
+                                    </details>
+                                <?php endif; ?>
+                                <?php if (empty($message_row->deleted_at) && $message_row->jump_url) : ?>
+                                    <a href="<?php echo esc_url($message_row->jump_url); ?>" target="_blank" rel="noopener"><?php esc_html_e('View on Discord', 'jas-server-profiles'); ?></a>
+                                <?php endif; ?>
                             </div>
                         </article>
                     <?php endforeach; ?>
                 </div>
+                <?php if ($message_page > 1 || $more_messages) :
+                    $paging_url = add_query_arg(array(
+                        'message_users' => implode(',', $message_filters['users']),
+                        'message_channel' => $message_filters['channel'],
+                        'message_sort' => $message_filters['sort'],
+                        'message_status' => $message_filters['status'],
+                    ), $view_url); ?>
+                    <nav class="jas-sp-log-pages" aria-label="<?php esc_attr_e('Chat log pages', 'jas-server-profiles'); ?>">
+                        <?php if ($message_page > 1) : ?><a href="<?php echo esc_url(add_query_arg('message_page', $message_page - 1, $paging_url)); ?>"><?php esc_html_e('Previous page', 'jas-server-profiles'); ?></a><?php endif; ?>
+                        <span><?php printf(esc_html__('Page %d', 'jas-server-profiles'), $message_page); ?></span>
+                        <?php if ($more_messages) : ?><a href="<?php echo esc_url(add_query_arg('message_page', $message_page + 1, $paging_url)); ?>"><?php esc_html_e('Next page', 'jas-server-profiles'); ?></a><?php endif; ?>
+                    </nav>
+                <?php endif; ?>
             </section>
             <?php endif; ?>
 

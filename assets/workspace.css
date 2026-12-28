@@ -383,6 +383,14 @@
 .jas-sp-manager .jas-sp-message-row > div { grid-column: 2; }
 .jas-sp-manager .jas-sp-message-row img { width: 40px; height: 40px; }
 .jas-sp-manager .jas-sp-message-row header { flex-wrap: wrap; }
+.jas-sp-message-row .jas-sp-message-state { color: #c9cfff; }
+.jas-sp-message-row .jas-sp-message-state.is-deleted { color: #ffb4bb; }
+.jas-sp-manager .jas-sp-message-row .jas-sp-message-missing { color: var(--jas-muted); font-style: italic; }
+.jas-sp-message-history { margin-top: 6px; }
+.jas-sp-message-history summary { color: var(--jas-link); cursor: pointer; font-size: 13px; }
+.jas-sp-message-history > div { border-inline-start: 2px solid var(--jas-line); padding-inline-start: 10px; margin-top: 8px; }
+.jas-sp-message-history time { color: var(--jas-muted); font-size: 12px; }
+.jas-sp-log-pages { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 .jas-sp-manager .jas-sp-message-row p { white-space: pre-wrap; }
 .jas-sp-manager .jas-sp-message-row a { background: transparent; color: var(--jas-link); padding-inline: 0; }
 .jas-sp-manager .jas-sp-log-meta { margin-bottom: 12px; }

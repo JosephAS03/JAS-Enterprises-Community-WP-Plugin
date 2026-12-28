@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 
 class JAS_SP_Activator
 {
-    const DB_VERSION = '4';
+    const DB_VERSION = '5';
 
     public static function activate()
     {
@@ -125,6 +125,11 @@ class JAS_SP_Activator
             discord_author_avatar VARCHAR(255) NULL,
             message_type VARCHAR(40) NOT NULL DEFAULT 'message',
             message_content LONGTEXT NULL,
+            content_known TINYINT(1) NOT NULL DEFAULT 0,
+            thread_title VARCHAR(255) NULL,
+            message_revisions LONGTEXT NULL,
+            edited_at DATETIME NULL,
+            deleted_at DATETIME NULL,
             jump_url VARCHAR(255) NOT NULL,
             posted_at DATETIME NOT NULL,
             cached_at DATETIME NOT NULL,
@@ -133,6 +138,7 @@ class JAS_SP_Activator
             KEY discord_author_id (discord_author_id),
             KEY discord_channel_id (discord_channel_id),
             KEY posted_at (posted_at),
+            KEY deleted_at (deleted_at),
             KEY message_type (message_type)
         ) {$charset};");
 
