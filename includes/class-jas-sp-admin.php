@@ -144,9 +144,9 @@ class JAS_SP_Admin
         }
 
         if ($action === 'point_rules') {
-            $rules = self::build_point_rules_from_post();
-            if (!$rules) {
-                add_settings_error('jas_sp', 'invalid_point_rules', __('Add at least one visual point rule with a label and point amount.', 'jas-server-profiles'), 'error');
+            $rules = JAS_SP_Shortcodes::build_point_rules_from_post();
+            if ($rules === null) {
+                add_settings_error('jas_sp', 'invalid_point_rules', __('Enter a name and a nonzero point amount for each rule.', 'jas-server-profiles'), 'error');
                 return;
             }
 
@@ -175,7 +175,7 @@ class JAS_SP_Admin
         if (!is_array($join_defaults)) {
             $join_defaults = array();
         }
-        $point_rules = self::get_point_rules_for_display();
+        $point_rules = JAS_SP_Shortcodes::get_point_rules_for_display();
         $last_full_bot_sync = json_decode(get_option('jas_sp_last_full_bot_sync', '{}'), true);
         if (!is_array($last_full_bot_sync)) {
             $last_full_bot_sync = array();
@@ -380,7 +380,7 @@ class JAS_SP_Admin
                 <form method="post">
                     <?php wp_nonce_field('jas_sp_admin'); ?>
                     <input type="hidden" name="jas_sp_action" value="point_rules">
-                    <?php echo self::point_rules_fields($point_rules); ?>
+                    <?php echo JAS_SP_Shortcodes::point_rules_fields($point_rules); ?>
                     <?php submit_button(__('Save Point Rules', 'jas-server-profiles')); ?>
                 </form>
             </section>
@@ -457,66 +457,6 @@ class JAS_SP_Admin
         return $options;
     }
 
-    private static function default_point_rules()
-    {
-        return array(
-            array('id' => 'forum-author-50', 'label' => 'Forum thread author bonus', 'event_type' => 'forum_thread_author', 'amount' => 50, 'channel_ids' => array(), 'category_ids' => array(), 'cooldown_seconds' => 0, 'enabled' => true),
-            array('id' => 'forum-reply-30', 'label' => 'Forum reply bonus', 'event_type' => 'forum_thread_reply', 'amount' => 30, 'channel_ids' => array(), 'category_ids' => array(), 'cooldown_seconds' => 0, 'enabled' => true),
-            array('id' => 'weekly-five-posts-three-days-10', 'label' => 'Weekly post-days bonus', 'event_type' => 'weekly_post_days', 'amount' => 10, 'threshold_count' => 5, 'threshold_days' => 3, 'source_event_types' => array('post'), 'channel_ids' => array(), 'category_ids' => array(), 'enabled' => true),
-        );
-    }
-
-    private static function get_point_rules_for_display()
-    {
-        $rules = json_decode(get_option('jas_sp_point_rules', '[]'), true);
-        return is_array($rules) && $rules ? $rules : self::default_point_rules();
-    }
-
-    private static function build_point_rules_from_post()
-    {
-        $labels = wp_unslash($_POST['point_rule_label'] ?? array());
-        $event_types = wp_unslash($_POST['point_rule_event_type'] ?? array());
-        $amounts = wp_unslash($_POST['point_rule_amount'] ?? array());
-        $channel_ids = wp_unslash($_POST['point_rule_channel_ids'] ?? array());
-        $category_ids = wp_unslash($_POST['point_rule_category_ids'] ?? array());
-        $cooldowns = wp_unslash($_POST['point_rule_cooldown_seconds'] ?? array());
-        $thresholds = wp_unslash($_POST['point_rule_threshold_count'] ?? array());
-        $threshold_days = wp_unslash($_POST['point_rule_threshold_days'] ?? array());
-        $source_events = wp_unslash($_POST['point_rule_source_event_types'] ?? array());
-        $enabled = wp_unslash($_POST['point_rule_enabled'] ?? array());
-        $allowed_event_types = array('post', 'forum_thread_author', 'forum_thread_reply', 'weekly_threshold', 'weekly_post_days');
-        $rules = array();
-
-        foreach ((array) $labels as $index => $label) {
-            $label = sanitize_text_field($label);
-            $amount = intval($amounts[$index] ?? 0);
-            if (!$label || $amount === 0) {
-                continue;
-            }
-
-            $event_type = sanitize_key($event_types[$index] ?? 'post');
-            if (!in_array($event_type, $allowed_event_types, true)) {
-                $event_type = 'post';
-            }
-
-            $rules[] = array(
-                'id' => sanitize_title($label) . '-' . $index,
-                'label' => $label,
-                'event_type' => $event_type,
-                'amount' => $amount,
-                'channel_ids' => self::csv_to_array($channel_ids[$index] ?? ''),
-                'category_ids' => self::csv_to_array($category_ids[$index] ?? ''),
-                'cooldown_seconds' => max(0, intval($cooldowns[$index] ?? 0)),
-                'threshold_count' => max(1, intval($thresholds[$index] ?? 5)),
-                'threshold_days' => max(1, min(7, intval($threshold_days[$index] ?? 1))),
-                'source_event_types' => self::csv_to_array($source_events[$index] ?? 'post'),
-                'enabled' => !empty($enabled[$index]),
-            );
-        }
-
-        return $rules;
-    }
-
     private static function role_options_fields($options = array())
     {
         if (!$options) {
@@ -544,67 +484,6 @@ class JAS_SP_Admin
                     <label class="jas-sp-check"><input type="checkbox" name="option_default_locked[<?php echo esc_attr($index); ?>]" <?php checked(!empty($option['defaultLocked'])); ?>> <?php esc_html_e('Default', 'jas-server-profiles'); ?></label>
                 </div>
             <?php endforeach; ?>
-        </div>
-        <?php
-        return ob_get_clean();
-    }
-
-    private static function point_rules_fields($rules)
-    {
-        $event_options = array(
-            'post' => __('Regular channel post', 'jas-server-profiles'),
-            'forum_thread_author' => __('Forum post authoring', 'jas-server-profiles'),
-            'forum_thread_reply' => __('Forum reply', 'jas-server-profiles'),
-            'weekly_post_days' => __('Server weekly post-days bonus', 'jas-server-profiles'),
-            'weekly_threshold' => __('Legacy weekly total bonus', 'jas-server-profiles'),
-        );
-
-        ob_start();
-        ?>
-        <div class="jas-sp-visual-config jas-sp-point-rules-builder" data-next-index="<?php echo esc_attr(count($rules)); ?>">
-            <p><strong><?php esc_html_e('Point Assignment Rules', 'jas-server-profiles'); ?></strong></p>
-            <div class="jas-sp-point-rule-list">
-            <?php foreach ($rules as $index => $rule) : ?>
-                <div class="jas-sp-config-row jas-sp-config-row-points">
-                    <label><span><?php esc_html_e('Rule Label', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_label[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['label'] ?? ''); ?>" placeholder="<?php esc_attr_e('Example: Forum author bonus', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Event Type', 'jas-server-profiles'); ?></span><select name="point_rule_event_type[<?php echo esc_attr($index); ?>]">
-                            <?php foreach ($event_options as $value => $label) : ?>
-                                <option value="<?php echo esc_attr($value); ?>" <?php selected($rule['event_type'] ?? 'post', $value); ?>><?php echo esc_html($label); ?></option>
-                            <?php endforeach; ?>
-                        </select></label>
-                    <label><span><?php esc_html_e('Points', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_amount[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['amount'] ?? ''); ?>" placeholder="<?php esc_attr_e('50', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Required Posts', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_count[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['threshold_count'] ?? 5); ?>" min="1" placeholder="<?php esc_attr_e('5', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Required Days', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_days[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['threshold_days'] ?? 1); ?>" min="1" max="7" placeholder="<?php esc_attr_e('3', 'jas-server-profiles'); ?>"></label>
-                    <?php $source_events = $rule['source_event_types'] ?? array('post'); $source_events = is_array($source_events) ? $source_events : array($source_events); ?>
-                    <?php $channel_ids = $rule['channel_ids'] ?? array(); $channel_ids = is_array($channel_ids) ? $channel_ids : array($channel_ids); ?>
-                    <?php $category_ids = $rule['category_ids'] ?? array(); $category_ids = is_array($category_ids) ? $category_ids : array($category_ids); ?>
-                    <label><span><?php esc_html_e('Source Events / Legacy Only', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_source_event_types[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $source_events)); ?>" placeholder="<?php esc_attr_e('post, forum_thread_reply', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Channel IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_channel_ids[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $channel_ids)); ?>" placeholder="<?php esc_attr_e('Comma-separated channels', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Category IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_category_ids[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $category_ids)); ?>" placeholder="<?php esc_attr_e('Comma-separated categories', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Cooldown Seconds', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_cooldown_seconds[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['cooldown_seconds'] ?? 0); ?>" min="0" placeholder="<?php esc_attr_e('0', 'jas-server-profiles'); ?>"></label>
-                    <label class="jas-sp-check"><input type="checkbox" name="point_rule_enabled[<?php echo esc_attr($index); ?>]" <?php checked(!array_key_exists('enabled', $rule) || !empty($rule['enabled'])); ?>> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
-                </div>
-            <?php endforeach; ?>
-            </div>
-            <template class="jas-sp-point-rule-template">
-                <div class="jas-sp-config-row jas-sp-config-row-points">
-                    <label><span><?php esc_html_e('Rule Label', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_label[__index__]" value="" placeholder="<?php esc_attr_e('Example: Forum author bonus', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Event Type', 'jas-server-profiles'); ?></span><select name="point_rule_event_type[__index__]">
-                            <?php foreach ($event_options as $value => $label) : ?>
-                                <option value="<?php echo esc_attr($value); ?>" <?php selected($value, 'weekly_post_days'); ?>><?php echo esc_html($label); ?></option>
-                            <?php endforeach; ?>
-                        </select></label>
-                    <label><span><?php esc_html_e('Points', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_amount[__index__]" value="" placeholder="<?php esc_attr_e('50', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Required Posts', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_count[__index__]" value="5" min="1" placeholder="<?php esc_attr_e('5', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Required Days', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_days[__index__]" value="3" min="1" max="7" placeholder="<?php esc_attr_e('3', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Source Events / Legacy Only', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_source_event_types[__index__]" value="post" placeholder="<?php esc_attr_e('post, forum_thread_reply', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Channel IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_channel_ids[__index__]" value="" placeholder="<?php esc_attr_e('Comma-separated channels', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Category IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_category_ids[__index__]" value="" placeholder="<?php esc_attr_e('Comma-separated categories', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Cooldown Seconds', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_cooldown_seconds[__index__]" value="0" min="0" placeholder="<?php esc_attr_e('0', 'jas-server-profiles'); ?>"></label>
-                    <label class="jas-sp-check"><input type="checkbox" name="point_rule_enabled[__index__]" checked> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
-                </div>
-            </template>
-            <button type="button" class="button jas-sp-add-point-rule"><?php esc_html_e('New Rule', 'jas-server-profiles'); ?></button>
         </div>
         <?php
         return ob_get_clean();

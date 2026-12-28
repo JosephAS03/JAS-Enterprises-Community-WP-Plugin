@@ -21,6 +21,8 @@ class JAS_SP_Shortcodes
         wp_enqueue_style('jas-sp-public', JAS_SP_URL . 'assets/public.css', array(), JAS_SP_VERSION);
         self::load_uploaded_fonts();
         wp_enqueue_script('jas-sp-point-rules', JAS_SP_URL . 'assets/point-rules.js', array(), JAS_SP_VERSION, true);
+        wp_enqueue_style('jas-sp-workspace', JAS_SP_URL . 'assets/workspace.css', array('jas-sp-public'), JAS_SP_VERSION);
+        wp_enqueue_script('jas-sp-workspace', JAS_SP_URL . 'assets/workspace.js', array('jas-sp-point-rules'), JAS_SP_VERSION, true);
     }
 
     private static function load_uploaded_fonts()
@@ -100,7 +102,12 @@ class JAS_SP_Shortcodes
             $current_active[] = $inherited_value;
             $active_roles[$group_slug] = array_values(array_unique(array_filter($current_active)));
         }
-        $notice = sanitize_text_field(wp_unslash($_GET['jas_sp_profile_notice'] ?? ''));
+        $notices = array(
+            'roles-updated' => __('Your roles were updated on Discord.', 'jas-server-profiles'),
+            'discord-sync-failed' => __('Could not update Discord. Check your selections and try again.', 'jas-server-profiles'),
+            'discord-not-linked' => __('Sign in with Discord to manage your roles.', 'jas-server-profiles'),
+        );
+        $notice = sanitize_key(wp_unslash($_GET['jas_sp_profile_notice'] ?? ''));
         $selected_labels = array();
         foreach ($groups as $label_group) {
             $group_selected = $active_roles[$label_group->slug] ?? array();
@@ -115,55 +122,73 @@ class JAS_SP_Shortcodes
 
         ob_start();
         ?>
-        <div class="jas-sp-profile">
-            <div class="jas-sp-hero">
-                <div class="jas-sp-discord-mark">
-                    <img src="<?php echo esc_url($avatar_url); ?>" alt="">
+        <section class="jas-sp-workspace jas-sp-member">
+            <div class="jas-sp-member-body">
+                <header class="jas-sp-member-header">
+                    <img class="jas-sp-member-avatar" src="<?php echo esc_url($avatar_url); ?>" alt="" width="72" height="72">
+                    <div class="jas-sp-member-name">
+                        <p><?php esc_html_e('JAS Enterprises Community', 'jas-server-profiles'); ?></p>
+                        <h2><?php printf(esc_html__('Hello, %s', 'jas-server-profiles'), esc_html($discord_name ?: wp_get_current_user()->display_name)); ?></h2>
+                    </div>
+                    <div class="jas-sp-member-balance">
+                        <span><?php esc_html_e('Total points', 'jas-server-profiles'); ?></span>
+                        <strong><?php echo esc_html(number_format_i18n(self::effective_total_points($profile))); ?></strong>
+                    </div>
+                </header>
+                <div class="jas-sp-current-roles">
+                    <h3><?php esc_html_e('Current selectable roles', 'jas-server-profiles'); ?></h3>
+                    <?php if ($selected_labels) : ?>
+                        <ul><?php foreach ($selected_labels as $label) : ?><li><?php echo esc_html($label); ?></li><?php endforeach; ?></ul>
+                    <?php else : ?>
+                        <p><?php esc_html_e('None selected', 'jas-server-profiles'); ?></p>
+                    <?php endif; ?>
                 </div>
-                <div class="jas-sp-hero-copy">
-                    <h2><?php printf(esc_html__('Hello, %s', 'jas-server-profiles'), esc_html($discord_name ?: wp_get_current_user()->display_name)); ?></h2>
-                    <p class="jas-sp-community-title"><?php esc_html_e('JAS Enterprises Discord Information', 'jas-server-profiles'); ?></p>
-                    <p><?php printf(esc_html__('Points: %s', 'jas-server-profiles'), esc_html(self::effective_total_points($profile))); ?></p>
-                    <p><?php printf(esc_html__('Current Selectable Roles: %s', 'jas-server-profiles'), esc_html($selected_labels ? implode(', ', $selected_labels) : __('None', 'jas-server-profiles'))); ?></p>
-                </div>
-            </div>
-            <?php if ($notice) : ?>
-                <div class="jas-sp-profile-notice"><?php echo esc_html(str_replace('-', ' ', ucfirst($notice))); ?></div>
-            <?php endif; ?>
-            <h3><?php esc_html_e('Select Roles', 'jas-server-profiles'); ?></h3>
-            <form class="jas-sp-role-toggle-form" method="post">
+                <?php if (isset($notices[$notice])) : ?>
+                    <p class="jas-sp-feedback" data-error="<?php echo $notice === 'roles-updated' ? 'false' : 'true'; ?>" role="status"><?php echo esc_html($notices[$notice]); ?></p>
+                <?php endif; ?>
+                <h3 class="jas-sp-member-section-title"><?php esc_html_e('Select roles', 'jas-server-profiles'); ?></h3>
+                <?php if (!$discord_id || !$groups) : ?>
+                    <p class="jas-sp-empty"><?php echo esc_html(!$discord_id ? __('Sign in with Discord to manage your roles.', 'jas-server-profiles') : __('There are no selectable roles yet.', 'jas-server-profiles')); ?></p>
+                <?php else : ?>
+            <form class="jas-sp-member-role-form" method="post">
                 <?php wp_nonce_field('jas_sp_profile_roles'); ?>
                 <input type="hidden" name="jas_sp_profile_action" value="roles">
-                <div class="jas-sp-select-box">
-                    <div class="jas-sp-select-head"><?php esc_html_e('Click To Select Roles', 'jas-server-profiles'); ?></div>
-            <?php foreach ($groups as $group) : $options = json_decode($group->options_json, true) ?: array(); ?>
-                <details class="jas-sp-role-group">
-                    <summary class="jas-sp-role-group-head">
-                        <span><?php echo esc_html($group->label); ?></span>
-                        <em><?php esc_html_e('Click To Select Roles', 'jas-server-profiles'); ?></em>
+                <div class="jas-sp-member-categories">
+            <?php foreach ($groups as $group) :
+                $options = json_decode($group->options_json, true) ?: array();
+                $current = (array) ($active_roles[$group->slug] ?? array());
+                $inherited = $inherited_roles[$group->slug] ?? '';
+                $inherited_value = is_array($inherited) ? ($inherited['optionValue'] ?? '') : $inherited;
+                $count = count(array_intersect($current, array_column($options, 'value')));
+                $single_inherited = $group->mode !== 'multi' && $inherited_value && in_array($inherited_value, array_column($options, 'value'), true);
+                ?>
+                <details class="jas-sp-member-category" data-mode="<?php echo $group->mode === 'multi' ? 'multi' : 'single'; ?>">
+                    <summary>
+                        <span class="jas-sp-category-name"><?php echo esc_html($group->label); ?><small><?php echo esc_html($group->mode === 'multi' ? __('Multiple choices', 'jas-server-profiles') : __('Single choice', 'jas-server-profiles')); ?></small></span>
+                        <span class="jas-sp-category-count"><span data-role-count><?php echo esc_html($count); ?></span> <?php esc_html_e('selected', 'jas-server-profiles'); ?></span>
+                        <?php echo self::icon('chevron-down'); ?>
                     </summary>
-                    <ul class="jas-sp-role-list">
+                    <ul class="jas-sp-member-options">
                         <?php foreach ($options as $option) :
                             $value = sanitize_text_field($option['value'] ?? '');
-                            $current = $active_roles[$group->slug] ?? array();
-                            $checked = is_array($current) ? in_array($value, $current, true) : $current === $value;
-                            $input_type = 'checkbox';
-                            $input_name = 'roles[' . esc_attr($group->slug) . '][]';
+                            $checked = in_array($value, $current, true);
                             $locked = !empty($option['locked']) || !empty($option['defaultLocked']);
+                            $is_inherited = $value !== '' && $value === $inherited_value;
                             ?>
                             <li>
-                                <label class="jas-sp-role-toggle <?php echo $locked ? 'is-locked' : ''; ?>">
-                                    <input type="<?php echo esc_attr($input_type); ?>" name="<?php echo esc_attr($input_name); ?>" value="<?php echo esc_attr($value); ?>" <?php checked($checked); ?> <?php disabled($locked); ?>>
-                                    <span class="jas-sp-role-dot"></span>
-                                    <span class="jas-sp-role-text">
+                                <label class="jas-sp-member-option">
+                                    <input type="checkbox" name="roles[<?php echo esc_attr($group->slug); ?>][]" value="<?php echo esc_attr($value); ?>" <?php checked($checked); ?> <?php disabled($locked || $is_inherited || $single_inherited); ?>>
+                                    <span>
                                         <strong><?php echo esc_html($option['label'] ?? $option['value'] ?? 'Role'); ?></strong>
                                         <?php if (!empty($option['description'])) : ?>
-                                            <em><?php echo esc_html($option['description']); ?></em>
-                                        <?php endif; ?>
-                                        <?php if ($locked) : ?>
-                                            <small><?php esc_html_e('Managed by staff', 'jas-server-profiles'); ?></small>
+                                            <small><?php echo esc_html($option['description']); ?></small>
                                         <?php endif; ?>
                                     </span>
+                                    <?php if ($locked || $is_inherited) : ?>
+                                        <small class="jas-sp-option-source"><?php echo esc_html($is_inherited ? __('Inherited', 'jas-server-profiles') : __('Staff managed', 'jas-server-profiles')); ?></small>
+                                    <?php elseif ($single_inherited) : ?>
+                                        <small class="jas-sp-option-source"><?php esc_html_e('Set by inherited role', 'jas-server-profiles'); ?></small>
+                                    <?php endif; ?>
                                 </label>
                             </li>
                         <?php endforeach; ?>
@@ -171,12 +196,15 @@ class JAS_SP_Shortcodes
                 </details>
             <?php endforeach; ?>
                 </div>
-                <div class="jas-sp-role-actions">
-                    <button type="submit"><?php esc_html_e('Update Discord Roles', 'jas-server-profiles'); ?></button>
-                    <span><?php esc_html_e('Changes sync to Discord through the bot.', 'jas-server-profiles'); ?></span>
+                <div class="jas-sp-member-actions">
+                    <span data-role-status role="status" data-clean="<?php esc_attr_e('No unsaved changes', 'jas-server-profiles'); ?>" data-dirty="<?php esc_attr_e('Unsaved changes', 'jas-server-profiles'); ?>"></span>
+                    <button type="reset" class="jas-sp-secondary" hidden><?php esc_html_e('Discard', 'jas-server-profiles'); ?></button>
+                    <button type="submit"><?php esc_html_e('Save roles', 'jas-server-profiles'); ?></button>
                 </div>
             </form>
-        </div>
+                <?php endif; ?>
+            </div>
+        </section>
         <?php
         return ob_get_clean();
     }
@@ -228,6 +256,12 @@ class JAS_SP_Shortcodes
             $values = array_values(array_intersect(array_filter($values), $allowed));
             $inherited = $inherited_roles[$group->slug] ?? array();
             $inherited_value = is_array($inherited) ? ($inherited['optionValue'] ?? '') : $inherited;
+            if ($group->mode !== 'multi' && $inherited_value && in_array($inherited_value, array_column($options, 'value'), true)) {
+                if (in_array($inherited_value, $allowed, true)) {
+                    $selections[$group->slug] = $inherited_value;
+                }
+                continue;
+            }
             if ($inherited_value && in_array($inherited_value, $allowed, true)) {
                 $values[] = $inherited_value;
                 $values = array_values(array_unique(array_filter($values)));
@@ -829,10 +863,15 @@ class JAS_SP_Shortcodes
         }
 
         if ($action === 'auto_rule') {
+            list($group_slug, $option_value) = self::posted_role_choice();
+            $trigger = sanitize_text_field(wp_unslash($_POST['trigger_role_id'] ?? ''));
+            if (!$group_slug || !$trigger) {
+                self::redirect_with_notice('invalid-auto-rule');
+            }
             $wpdb->insert($wpdb->prefix . 'jas_sp_auto_rules', array(
-                'trigger_role_id' => sanitize_text_field(wp_unslash($_POST['trigger_role_id'] ?? '')),
-                'role_group_slug' => sanitize_title(wp_unslash($_POST['role_group_slug'] ?? '')),
-                'option_value' => sanitize_text_field(wp_unslash($_POST['option_value'] ?? '')),
+                'trigger_role_id' => $trigger,
+                'role_group_slug' => $group_slug,
+                'option_value' => $option_value,
                 'remove_trigger_role' => !empty($_POST['remove_trigger_role']) ? 1 : 0,
                 'enabled' => !empty($_POST['enabled']) ? 1 : 0,
                 'updated_at' => $now,
@@ -842,14 +881,18 @@ class JAS_SP_Shortcodes
         }
 
         if ($action === 'join_default') {
+            list($group_slug, $option_value) = self::posted_role_choice();
+            if (!$group_slug) {
+                self::redirect_with_notice('invalid-join-default');
+            }
             $rows = json_decode(get_option('jas_sp_join_defaults', '[]'), true);
             if (!is_array($rows)) {
                 $rows = array();
             }
 
             $rows[] = array(
-                'group_slug' => sanitize_title(wp_unslash($_POST['group_slug'] ?? '')),
-                'option_value' => sanitize_text_field(wp_unslash($_POST['option_value'] ?? '')),
+                'group_slug' => $group_slug,
+                'option_value' => $option_value,
                 'enabled' => !empty($_POST['enabled']) ? 1 : 0,
             );
             update_option('jas_sp_join_defaults', wp_json_encode($rows), false);
@@ -858,7 +901,7 @@ class JAS_SP_Shortcodes
 
         if ($action === 'point_rules') {
             $rules = self::build_point_rules_from_post();
-            if (!$rules) {
+            if ($rules === null) {
                 self::redirect_with_notice('invalid-point-rules');
             }
 
@@ -893,7 +936,10 @@ class JAS_SP_Shortcodes
 
     private static function redirect_with_notice($notice)
     {
-        wp_safe_redirect(add_query_arg('jas_sp_notice', $notice, wp_get_referer() ?: home_url('/')));
+        $action = sanitize_key(wp_unslash($_POST['jas_sp_front_action'] ?? ''));
+        $views = array('role_group' => 'roles', 'auto_rule' => 'roles', 'join_default' => 'roles', 'point_rules' => 'points', 'points' => 'points', 'settings' => 'settings', 'bot_api_test' => 'settings');
+        $url = wp_get_referer() ?: (get_permalink(get_option('jas_sp_dashboard_page_id')) ?: home_url('/'));
+        wp_safe_redirect(add_query_arg(array('jas_sp_notice' => $notice, 'jas_sp_view' => $views[$action] ?? 'overview'), $url));
         exit;
     }
 
@@ -901,6 +947,38 @@ class JAS_SP_Shortcodes
     {
         $value = is_array($value) ? implode(',', $value) : (string) $value;
         return array_values(array_filter(array_map('sanitize_text_field', array_map('trim', explode(',', $value)))));
+    }
+
+    private static function posted_role_choice()
+    {
+        global $wpdb;
+        $choice = explode(':', sanitize_text_field(wp_unslash($_POST['role_choice'] ?? '')), 2);
+        if (count($choice) === 2 && $choice[0] !== '' && $choice[1] !== '') {
+            $options_json = $wpdb->get_var($wpdb->prepare("SELECT options_json FROM {$wpdb->prefix}jas_sp_role_groups WHERE slug = %s", $choice[0]));
+            $options = json_decode($options_json ?: '[]', true) ?: array();
+            if (in_array($choice[1], array_column($options, 'value'), true)) {
+                return $choice;
+            }
+        }
+        return array('', '');
+    }
+
+    private static function role_choice_field($groups)
+    {
+        ?>
+        <label><span><?php esc_html_e('Role option', 'jas-server-profiles'); ?></span>
+            <select name="role_choice" required>
+                <option value=""><?php esc_html_e('Select a role option', 'jas-server-profiles'); ?></option>
+                <?php foreach ($groups as $group) : $options = json_decode($group->options_json, true) ?: array(); ?>
+                    <optgroup label="<?php echo esc_attr($group->label); ?>">
+                        <?php foreach ($options as $option) : ?>
+                            <option value="<?php echo esc_attr($group->slug . ':' . $option['value']); ?>"><?php echo esc_html($option['label'] ?? $option['value']); ?></option>
+                        <?php endforeach; ?>
+                    </optgroup>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <?php
     }
 
     private static function build_role_options_from_post()
@@ -915,7 +993,7 @@ class JAS_SP_Shortcodes
 
         foreach ((array) $labels as $index => $label) {
             $label = sanitize_text_field($label);
-            $value = sanitize_title($values[$index] ?? $label);
+            $value = sanitize_title($values[$index] ?? '') ?: sanitize_title($label);
             $ids = self::csv_to_array($role_ids[$index] ?? '');
             if (!$label || !$value || !$ids) {
                 continue;
@@ -934,23 +1012,18 @@ class JAS_SP_Shortcodes
         return $options;
     }
 
-    private static function default_point_rules()
-    {
-        return array(
-            array('id' => 'forum-author-50', 'label' => 'Forum thread author bonus', 'event_type' => 'forum_thread_author', 'amount' => 50, 'channel_ids' => array(), 'category_ids' => array(), 'cooldown_seconds' => 0, 'enabled' => true),
-            array('id' => 'forum-reply-30', 'label' => 'Forum reply bonus', 'event_type' => 'forum_thread_reply', 'amount' => 30, 'channel_ids' => array(), 'category_ids' => array(), 'cooldown_seconds' => 0, 'enabled' => true),
-            array('id' => 'weekly-five-posts-three-days-10', 'label' => 'Weekly post-days bonus', 'event_type' => 'weekly_post_days', 'amount' => 10, 'threshold_count' => 5, 'threshold_days' => 3, 'source_event_types' => array('post'), 'channel_ids' => array(), 'category_ids' => array(), 'enabled' => true),
-        );
-    }
-
-    private static function get_point_rules_for_display()
+    public static function get_point_rules_for_display()
     {
         $rules = json_decode(get_option('jas_sp_point_rules', '[]'), true);
-        return is_array($rules) && $rules ? $rules : self::default_point_rules();
+        return is_array($rules) ? array_values($rules) : array();
     }
 
-    private static function build_point_rules_from_post()
+    public static function build_point_rules_from_post()
     {
+        if (empty($_POST['point_rules_complete'])) {
+            return null;
+        }
+
         $labels = wp_unslash($_POST['point_rule_label'] ?? array());
         $event_types = wp_unslash($_POST['point_rule_event_type'] ?? array());
         $amounts = wp_unslash($_POST['point_rule_amount'] ?? array());
@@ -961,6 +1034,8 @@ class JAS_SP_Shortcodes
         $threshold_days = wp_unslash($_POST['point_rule_threshold_days'] ?? array());
         $source_events = wp_unslash($_POST['point_rule_source_event_types'] ?? array());
         $enabled = wp_unslash($_POST['point_rule_enabled'] ?? array());
+        $ids = wp_unslash($_POST['point_rule_id'] ?? array());
+        $saved_ids = array_column(self::get_point_rules_for_display(), 'id');
         $allowed_event_types = array('post', 'forum_thread_author', 'forum_thread_reply', 'weekly_threshold', 'weekly_post_days');
         $rules = array();
 
@@ -968,7 +1043,7 @@ class JAS_SP_Shortcodes
             $label = sanitize_text_field($label);
             $amount = intval($amounts[$index] ?? 0);
             if (!$label || $amount === 0) {
-                continue;
+                return null;
             }
 
             $event_type = sanitize_key($event_types[$index] ?? 'post');
@@ -976,8 +1051,13 @@ class JAS_SP_Shortcodes
                 $event_type = 'post';
             }
 
+            $id = sanitize_text_field($ids[$index] ?? '');
+            $saved_index = array_search($id, $saved_ids, true);
+            if ($saved_index !== false) {
+                unset($saved_ids[$saved_index]);
+            }
             $rules[] = array(
-                'id' => sanitize_title($label) . '-' . $index,
+                'id' => $saved_index !== false ? $id : wp_generate_uuid4(),
                 'label' => $label,
                 'event_type' => $event_type,
                 'amount' => $amount,
@@ -996,95 +1076,88 @@ class JAS_SP_Shortcodes
 
     private static function role_options_fields($options = array())
     {
-        if (!$options) {
-            $options = array(
-                array('label' => 'Builder', 'value' => 'builder', 'roleIds' => array('123', '456'), 'description' => 'Adds multiple Discord roles from one selection'),
-                array('label' => 'Trader', 'value' => 'trader', 'roleIds' => array('789'), 'description' => ''),
-            );
-        }
-        while (count($options) < 6) {
-            $options[] = array();
-        }
-
+        $options = $options ? array_values($options) : array(array());
         ob_start();
         ?>
-        <div class="jas-sp-visual-config">
-            <span><?php esc_html_e('Role Options', 'jas-server-profiles'); ?></span>
-            <?php foreach ($options as $index => $option) : ?>
-                <div class="jas-sp-config-row">
-                    <input type="text" name="option_label[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($option['label'] ?? ''); ?>" placeholder="<?php esc_attr_e('Option label', 'jas-server-profiles'); ?>">
-                    <input type="text" name="option_value[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($option['value'] ?? ''); ?>" placeholder="<?php esc_attr_e('option-value', 'jas-server-profiles'); ?>">
-                    <?php $option_role_ids = $option['roleIds'] ?? array(); $option_role_ids = is_array($option_role_ids) ? $option_role_ids : array($option_role_ids); ?>
-                    <input type="text" name="option_role_ids[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $option_role_ids)); ?>" placeholder="<?php esc_attr_e('Role IDs, comma separated', 'jas-server-profiles'); ?>">
-                    <input type="text" name="option_description[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($option['description'] ?? ''); ?>" placeholder="<?php esc_attr_e('Description', 'jas-server-profiles'); ?>">
-                    <label class="jas-sp-check"><input type="checkbox" name="option_locked[<?php echo esc_attr($index); ?>]" <?php checked(!empty($option['locked'])); ?>> <?php esc_html_e('Locked', 'jas-server-profiles'); ?></label>
-                    <label class="jas-sp-check"><input type="checkbox" name="option_default_locked[<?php echo esc_attr($index); ?>]" <?php checked(!empty($option['defaultLocked'])); ?>> <?php esc_html_e('Default', 'jas-server-profiles'); ?></label>
-                </div>
-            <?php endforeach; ?>
+        <div class="jas-sp-visual-config" data-role-builder data-next-index="<?php echo esc_attr(count($options)); ?>">
+            <strong><?php esc_html_e('Role options', 'jas-server-profiles'); ?></strong>
+            <div class="jas-sp-point-rule-list" data-role-list>
+                <?php foreach ($options as $index => $option) { self::role_option_row($index, $option); } ?>
+            </div>
+            <template><?php self::role_option_row('__index__', array()); ?></template>
+            <button type="button" class="jas-sp-secondary" data-add-role><?php echo self::icon('plus'); ?><?php esc_html_e('Add option', 'jas-server-profiles'); ?></button>
         </div>
         <?php
         return ob_get_clean();
     }
 
-    private static function point_rules_fields($rules)
+    private static function role_option_row($index, $option)
+    {
+        $index = esc_attr($index);
+        ?>
+        <div class="jas-sp-config-row" data-role-row>
+            <label><span><?php esc_html_e('Option name', 'jas-server-profiles'); ?></span><input type="text" name="option_label[<?php echo $index; ?>]" value="<?php echo esc_attr($option['label'] ?? ''); ?>" required></label>
+            <label><span><?php esc_html_e('Option key', 'jas-server-profiles'); ?></span><input type="text" name="option_value[<?php echo $index; ?>]" value="<?php echo esc_attr($option['value'] ?? ''); ?>" placeholder="<?php esc_attr_e('Defaults to option name', 'jas-server-profiles'); ?>"></label>
+            <label><span><?php esc_html_e('Discord role IDs', 'jas-server-profiles'); ?></span><input type="text" name="option_role_ids[<?php echo $index; ?>]" value="<?php echo esc_attr(implode(', ', (array) ($option['roleIds'] ?? array()))); ?>" placeholder="<?php esc_attr_e('Comma-separated IDs', 'jas-server-profiles'); ?>" required></label>
+            <label><span><?php esc_html_e('Description', 'jas-server-profiles'); ?></span><input type="text" name="option_description[<?php echo $index; ?>]" value="<?php echo esc_attr($option['description'] ?? ''); ?>"></label>
+            <label class="jas-sp-check"><input type="checkbox" name="option_locked[<?php echo $index; ?>]" <?php checked(!empty($option['locked'])); ?>> <?php esc_html_e('Staff managed', 'jas-server-profiles'); ?></label>
+            <div class="jas-sp-rule-actions">
+                <label class="jas-sp-check"><input type="checkbox" name="option_default_locked[<?php echo $index; ?>]" <?php checked(!empty($option['defaultLocked'])); ?>> <?php esc_html_e('Default locked', 'jas-server-profiles'); ?></label>
+                <button type="button" class="jas-sp-secondary jas-sp-remove-point-rule" data-remove-role title="<?php esc_attr_e('Remove option', 'jas-server-profiles'); ?>" aria-label="<?php esc_attr_e('Remove option', 'jas-server-profiles'); ?>"><?php echo self::icon('trash'); ?></button>
+            </div>
+        </div>
+        <?php
+    }
+
+    public static function point_rules_fields($rules)
+    {
+        ob_start();
+        ?>
+        <div class="jas-sp-visual-config jas-sp-point-rules-builder" data-next-index="<?php echo esc_attr(count($rules)); ?>">
+            <p class="jas-sp-empty jas-sp-rule-empty" <?php echo $rules ? 'hidden' : ''; ?>><?php esc_html_e('No point rules yet.', 'jas-server-profiles'); ?></p>
+            <div class="jas-sp-point-rule-list">
+                <?php foreach ($rules as $index => $rule) { self::point_rule_row($index, $rule); } ?>
+            </div>
+            <template class="jas-sp-point-rule-template"><?php self::point_rule_row('__index__', array()); ?></template>
+            <button type="button" class="button jas-sp-secondary jas-sp-add-point-rule"><?php echo self::icon('plus'); ?><?php esc_html_e('New rule', 'jas-server-profiles'); ?></button>
+            <input type="hidden" name="point_rules_complete" value="1">
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+
+    private static function point_rule_row($index, $rule)
     {
         $event_options = array(
             'post' => __('Regular channel post', 'jas-server-profiles'),
             'forum_thread_author' => __('Forum post authoring', 'jas-server-profiles'),
             'forum_thread_reply' => __('Forum reply', 'jas-server-profiles'),
-            'weekly_post_days' => __('Server weekly post-days bonus', 'jas-server-profiles'),
+            'weekly_post_days' => __('Weekly post-days bonus', 'jas-server-profiles'),
             'weekly_threshold' => __('Legacy weekly total bonus', 'jas-server-profiles'),
         );
-
-        ob_start();
+        $index = esc_attr($index);
         ?>
-        <div class="jas-sp-visual-config jas-sp-point-rules-builder" data-next-index="<?php echo esc_attr(count($rules)); ?>">
-            <span><?php esc_html_e('Point Assignment Rules', 'jas-server-profiles'); ?></span>
-            <div class="jas-sp-point-rule-list">
-            <?php foreach ($rules as $index => $rule) : ?>
-                <div class="jas-sp-config-row jas-sp-config-row-points">
-                    <label><span><?php esc_html_e('Rule Label', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_label[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['label'] ?? ''); ?>" placeholder="<?php esc_attr_e('Example: Forum author bonus', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Event Type', 'jas-server-profiles'); ?></span><select name="point_rule_event_type[<?php echo esc_attr($index); ?>]">
-                            <?php foreach ($event_options as $value => $label) : ?>
-                                <option value="<?php echo esc_attr($value); ?>" <?php selected($rule['event_type'] ?? 'post', $value); ?>><?php echo esc_html($label); ?></option>
-                            <?php endforeach; ?>
-                        </select></label>
-                    <label><span><?php esc_html_e('Points', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_amount[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['amount'] ?? ''); ?>" placeholder="<?php esc_attr_e('50', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Required Posts', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_count[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['threshold_count'] ?? 5); ?>" min="1" placeholder="<?php esc_attr_e('5', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Required Days', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_days[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['threshold_days'] ?? 1); ?>" min="1" max="7" placeholder="<?php esc_attr_e('3', 'jas-server-profiles'); ?>"></label>
-                    <?php $source_events = $rule['source_event_types'] ?? array('post'); $source_events = is_array($source_events) ? $source_events : array($source_events); ?>
-                    <?php $channel_ids = $rule['channel_ids'] ?? array(); $channel_ids = is_array($channel_ids) ? $channel_ids : array($channel_ids); ?>
-                    <?php $category_ids = $rule['category_ids'] ?? array(); $category_ids = is_array($category_ids) ? $category_ids : array($category_ids); ?>
-                    <label><span><?php esc_html_e('Source Events / Legacy Only', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_source_event_types[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $source_events)); ?>" placeholder="<?php esc_attr_e('post, forum_thread_reply', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Channel IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_channel_ids[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $channel_ids)); ?>" placeholder="<?php esc_attr_e('Comma-separated channels', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Category IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_category_ids[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr(implode(', ', $category_ids)); ?>" placeholder="<?php esc_attr_e('Comma-separated categories', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Cooldown Seconds', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_cooldown_seconds[<?php echo esc_attr($index); ?>]" value="<?php echo esc_attr($rule['cooldown_seconds'] ?? 0); ?>" min="0" placeholder="<?php esc_attr_e('0', 'jas-server-profiles'); ?>"></label>
-                    <label class="jas-sp-check"><input type="checkbox" name="point_rule_enabled[<?php echo esc_attr($index); ?>]" <?php checked(!array_key_exists('enabled', $rule) || !empty($rule['enabled'])); ?>> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
-                </div>
-            <?php endforeach; ?>
+        <div class="jas-sp-config-row jas-sp-config-row-points">
+            <input type="hidden" name="point_rule_id[<?php echo $index; ?>]" value="<?php echo esc_attr($rule['id'] ?? ''); ?>">
+            <label><span><?php esc_html_e('Rule name', 'jas-server-profiles'); ?></span><input required type="text" name="point_rule_label[<?php echo $index; ?>]" value="<?php echo esc_attr($rule['label'] ?? ''); ?>"></label>
+            <label><span><?php esc_html_e('Event', 'jas-server-profiles'); ?></span><select name="point_rule_event_type[<?php echo $index; ?>]" data-rule-event>
+                <?php foreach ($event_options as $value => $label) : ?>
+                    <option value="<?php echo esc_attr($value); ?>" <?php selected($rule['event_type'] ?? 'post', $value); ?>><?php echo esc_html($label); ?></option>
+                <?php endforeach; ?>
+            </select></label>
+            <label><span><?php esc_html_e('Points', 'jas-server-profiles'); ?></span><input required type="number" name="point_rule_amount[<?php echo $index; ?>]" value="<?php echo esc_attr($rule['amount'] ?? ''); ?>"></label>
+            <label data-rule-for="weekly_post_days weekly_threshold"><span><?php esc_html_e('Posts per week', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_count[<?php echo $index; ?>]" value="<?php echo esc_attr($rule['threshold_count'] ?? 5); ?>" min="1"></label>
+            <label data-rule-for="weekly_post_days"><span><?php esc_html_e('Distinct days (Sun to Sat)', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_days[<?php echo $index; ?>]" value="<?php echo esc_attr($rule['threshold_days'] ?? 3); ?>" min="1" max="7"></label>
+            <label data-rule-for="weekly_threshold"><span><?php esc_html_e('Source events (legacy)', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_source_event_types[<?php echo $index; ?>]" value="<?php echo esc_attr(implode(', ', (array) ($rule['source_event_types'] ?? array('post')))); ?>"></label>
+            <label><span data-rule-include><?php esc_html_e('Channel IDs', 'jas-server-profiles'); ?></span><span data-rule-exclude hidden><?php esc_html_e('Excluded channel IDs', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_channel_ids[<?php echo $index; ?>]" value="<?php echo esc_attr(implode(', ', (array) ($rule['channel_ids'] ?? array()))); ?>" placeholder="<?php esc_attr_e('Comma-separated IDs', 'jas-server-profiles'); ?>"></label>
+            <label><span data-rule-include><?php esc_html_e('Category IDs', 'jas-server-profiles'); ?></span><span data-rule-exclude hidden><?php esc_html_e('Excluded category IDs', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_category_ids[<?php echo $index; ?>]" value="<?php echo esc_attr(implode(', ', (array) ($rule['category_ids'] ?? array()))); ?>" placeholder="<?php esc_attr_e('Comma-separated IDs', 'jas-server-profiles'); ?>"></label>
+            <label data-rule-for="post forum_thread_author forum_thread_reply"><span><?php esc_html_e('Cooldown (seconds)', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_cooldown_seconds[<?php echo $index; ?>]" value="<?php echo esc_attr($rule['cooldown_seconds'] ?? 0); ?>" min="0"></label>
+            <div class="jas-sp-rule-actions">
+                <label class="jas-sp-check"><input type="checkbox" name="point_rule_enabled[<?php echo $index; ?>]" <?php checked(!array_key_exists('enabled', $rule) || !empty($rule['enabled'])); ?>> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
+                <button type="button" class="button jas-sp-secondary jas-sp-remove-point-rule" title="<?php esc_attr_e('Remove rule', 'jas-server-profiles'); ?>" aria-label="<?php esc_attr_e('Remove rule', 'jas-server-profiles'); ?>"><?php echo self::icon('trash'); ?></button>
             </div>
-            <template class="jas-sp-point-rule-template">
-                <div class="jas-sp-config-row jas-sp-config-row-points">
-                    <label><span><?php esc_html_e('Rule Label', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_label[__index__]" value="" placeholder="<?php esc_attr_e('Example: Forum author bonus', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Event Type', 'jas-server-profiles'); ?></span><select name="point_rule_event_type[__index__]">
-                            <?php foreach ($event_options as $value => $label) : ?>
-                                <option value="<?php echo esc_attr($value); ?>" <?php selected($value, 'weekly_post_days'); ?>><?php echo esc_html($label); ?></option>
-                            <?php endforeach; ?>
-                        </select></label>
-                    <label><span><?php esc_html_e('Points', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_amount[__index__]" value="" placeholder="<?php esc_attr_e('50', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Required Posts', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_count[__index__]" value="5" min="1" placeholder="<?php esc_attr_e('5', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Required Days', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_threshold_days[__index__]" value="3" min="1" max="7" placeholder="<?php esc_attr_e('3', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Source Events / Legacy Only', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_source_event_types[__index__]" value="post" placeholder="<?php esc_attr_e('post, forum_thread_reply', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Channel IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_channel_ids[__index__]" value="" placeholder="<?php esc_attr_e('Comma-separated channels', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Category IDs / Post-Days Blacklist', 'jas-server-profiles'); ?></span><input type="text" name="point_rule_category_ids[__index__]" value="" placeholder="<?php esc_attr_e('Comma-separated categories', 'jas-server-profiles'); ?>"></label>
-                    <label><span><?php esc_html_e('Cooldown Seconds', 'jas-server-profiles'); ?></span><input type="number" name="point_rule_cooldown_seconds[__index__]" value="0" min="0" placeholder="<?php esc_attr_e('0', 'jas-server-profiles'); ?>"></label>
-                    <label class="jas-sp-check"><input type="checkbox" name="point_rule_enabled[__index__]" checked> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
-                </div>
-            </template>
-            <button type="button" class="jas-sp-add-point-rule"><?php esc_html_e('New Rule', 'jas-server-profiles'); ?></button>
         </div>
         <?php
-        return ob_get_clean();
     }
 
     private static function role_options_summary($json)
@@ -1330,12 +1403,26 @@ class JAS_SP_Shortcodes
             return '<div class="jas-sp-notice">' . esc_html__('You do not have permission to manage server settings.', 'jas-server-profiles') . '</div>';
         }
 
+        $views = array(
+            'overview' => array(__('Overview', 'jas-server-profiles'), 'layout'),
+            'roles' => array(__('Roles', 'jas-server-profiles'), 'shield'),
+            'points' => array(__('Points', 'jas-server-profiles'), 'coins'),
+            'chat-logs' => array(__('Chat logs', 'jas-server-profiles'), 'message'),
+            'settings' => array(__('Settings', 'jas-server-profiles'), 'settings'),
+        );
+        $current_view = sanitize_key(wp_unslash($_GET['jas_sp_view'] ?? 'overview'));
+        if (!isset($views[$current_view])) {
+            $current_view = 'overview';
+        }
+        $dashboard_url = get_permalink() ?: home_url('/');
+        $view_url = add_query_arg('jas_sp_view', $current_view, $dashboard_url);
+
         global $wpdb;
         $groups = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_role_groups ORDER BY label ASC");
         $rules = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_auto_rules ORDER BY id DESC LIMIT 50");
-        $profiles = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_profiles ORDER BY (CASE WHEN total_points <> 0 OR points = 0 THEN total_points ELSE points END) DESC, updated_at DESC LIMIT 50");
-        $points_audit = self::points_audit_rows(100);
-        $message_rows = self::message_index_rows(250);
+        $profiles = $current_view === 'points' ? $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_profiles ORDER BY (CASE WHEN total_points <> 0 OR points = 0 THEN total_points ELSE points END) DESC, updated_at DESC LIMIT 50") : array();
+        $points_audit = $current_view === 'points' ? self::points_audit_rows(100) : array();
+        $message_rows = $current_view === 'chat-logs' ? self::message_index_rows(250) : array();
         $bulk_actions = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}jas_sp_bulk_actions ORDER BY id DESC LIMIT 8");
         $total_profiles = intval($wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}jas_sp_profiles"));
         $total_points = intval($wpdb->get_var("SELECT COALESCE(SUM(CASE WHEN total_points <> 0 OR points = 0 THEN total_points ELSE points END), 0) FROM {$wpdb->prefix}jas_sp_profiles"));
@@ -1344,7 +1431,32 @@ class JAS_SP_Shortcodes
             $join_defaults = array();
         }
         $point_rules = self::get_point_rules_for_display();
-        $notice = sanitize_text_field(wp_unslash($_GET['jas_sp_notice'] ?? ''));
+        $notice = sanitize_key(wp_unslash($_GET['jas_sp_notice'] ?? ''));
+        $notices = array(
+            'settings-saved' => __('Settings saved.', 'jas-server-profiles'),
+            'bot-api-connected' => __('Connected to the bot.', 'jas-server-profiles'),
+            'bot-api-failed' => __('Could not connect to the bot. Check the connection details below.', 'jas-server-profiles'),
+            'role-group-saved' => __('Role group saved.', 'jas-server-profiles'),
+            'invalid-role-group' => __('Enter a group key, a name, and at least one complete role option.', 'jas-server-profiles'),
+            'auto-rule-saved' => __('Auto-add rule saved.', 'jas-server-profiles'),
+            'invalid-auto-rule' => __('Choose a valid role option and enter a trigger role ID.', 'jas-server-profiles'),
+            'join-default-saved' => __('Join default saved.', 'jas-server-profiles'),
+            'invalid-join-default' => __('Choose a valid role option.', 'jas-server-profiles'),
+            'point-rules-saved' => __('Point rules saved.', 'jas-server-profiles'),
+            'invalid-point-rules' => __('Enter a name and a nonzero point amount for each rule.', 'jas-server-profiles'),
+            'points-saved' => __('Point adjustment recorded.', 'jas-server-profiles'),
+            'invalid-points' => __('Could not record the adjustment. Check the member, amount, and transaction type.', 'jas-server-profiles'),
+        );
+        $editing_group = null;
+        if ($current_view === 'roles' && !empty($_GET['jas_sp_group'])) {
+            $editing_slug = sanitize_title(wp_unslash($_GET['jas_sp_group']));
+            foreach ($groups as $group) {
+                if ($group->slug === $editing_slug) {
+                    $editing_group = $group;
+                    break;
+                }
+            }
+        }
         $last_bot_api_test = json_decode(get_option('jas_sp_last_bot_api_test', '{}'), true);
         if (!is_array($last_bot_api_test)) {
             $last_bot_api_test = array();
@@ -1361,12 +1473,27 @@ class JAS_SP_Shortcodes
 
         ob_start();
         ?>
-        <div class="jas-sp-dashboard">
-            <header class="jas-sp-dashboard-header">
-                <h2><?php esc_html_e('Server Management', 'jas-server-profiles'); ?></h2>
-                <p><?php esc_html_e('Manage Discord login, points, selectable roles, inherited roles, and bot sync from the front end.', 'jas-server-profiles'); ?></p>
+        <div class="jas-sp-workspace jas-sp-manager">
+            <aside class="jas-sp-manager-sidebar">
+                <div class="jas-sp-server-name"><?php esc_html_e('JAS Enterprises', 'jas-server-profiles'); ?></div>
+                <nav aria-label="<?php esc_attr_e('Server management', 'jas-server-profiles'); ?>">
+                    <?php foreach ($views as $key => list($label, $icon)) : ?>
+                        <a href="<?php echo esc_url(add_query_arg('jas_sp_view', $key, $dashboard_url)); ?>" <?php echo $current_view === $key ? 'aria-current="page"' : ''; ?>><?php echo self::icon($icon); ?><span><?php echo esc_html($label); ?></span></a>
+                    <?php endforeach; ?>
+                </nav>
+            </aside>
+            <div class="jas-sp-manager-content">
+            <header class="jas-sp-manager-header">
+                <?php echo self::icon($views[$current_view][1]); ?>
+                <h2><?php echo esc_html($views[$current_view][0]); ?></h2>
+                <a class="jas-sp-back-profile" href="<?php echo esc_url(get_permalink(get_option('jas_sp_profile_page_id')) ?: home_url('/server-profile/')); ?>"><?php esc_html_e('My profile', 'jas-server-profiles'); ?><?php echo self::icon('arrow-up-right'); ?></a>
             </header>
+            <div class="jas-sp-manager-body">
+            <?php if (isset($notices[$notice])) : ?>
+                <p class="jas-sp-feedback" data-error="<?php echo strpos($notice, 'invalid-') === 0 || $notice === 'bot-api-failed' ? 'true' : 'false'; ?>" role="status"><?php echo esc_html($notices[$notice]); ?></p>
+            <?php endif; ?>
 
+            <?php if ($current_view === 'overview') : ?>
             <section class="jas-sp-overview-grid">
                 <article><span><?php esc_html_e('Members', 'jas-server-profiles'); ?></span><strong><?php echo esc_html($total_profiles); ?></strong></article>
                 <article><span><?php esc_html_e('Role Groups', 'jas-server-profiles'); ?></span><strong><?php echo esc_html(count($groups)); ?></strong></article>
@@ -1374,37 +1501,36 @@ class JAS_SP_Shortcodes
                 <article><span><?php esc_html_e('Total Points', 'jas-server-profiles'); ?></span><strong><?php echo esc_html($total_points); ?></strong></article>
             </section>
 
-            <section class="jas-sp-quick-actions">
-                <a href="<?php echo esc_url(get_permalink(get_option('jas_sp_profile_page_id')) ?: home_url('/server-profile/')); ?>"><?php esc_html_e('View Profile Page', 'jas-server-profiles'); ?></a>
-                <a href="<?php echo esc_url(get_permalink(get_option('jas_sp_login_page_id')) ?: home_url('/community-login/')); ?>"><?php esc_html_e('View Login Page', 'jas-server-profiles'); ?></a>
-                <a href="<?php echo esc_url(rest_url('jas/v1/role-groups')); ?>"><?php esc_html_e('Role Groups API', 'jas-server-profiles'); ?></a>
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Recent Bot Activity', 'jas-server-profiles'); ?></h3>
+                <?php echo self::table(array('Action', 'Actor', 'Result', 'Created'), array_map(function ($row) {
+                    return array($row->action_type, $row->actor, $row->result, $row->created_at);
+                }, $bulk_actions)); ?>
             </section>
-
-            <?php if ($notice) : ?>
-                <div class="jas-sp-notice"><?php echo esc_html(str_replace('-', ' ', ucfirst($notice))); ?></div>
             <?php endif; ?>
 
+            <?php if ($current_view === 'settings') : ?>
             <section class="jas-sp-panel">
                 <h3><?php esc_html_e('Access and Discord Login', 'jas-server-profiles'); ?></h3>
                 <form method="post">
                     <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
                     <input type="hidden" name="jas_sp_front_action" value="settings">
                     <label><span><?php esc_html_e('Discord Guild ID', 'jas-server-profiles'); ?></span><input type="text" name="guild_id" value="<?php echo esc_attr(get_option('jas_sp_guild_id', '')); ?>"></label>
-                    <label><span><?php esc_html_e('Shared Bot API Token', 'jas-server-profiles'); ?></span><input type="text" name="bot_token" value="<?php echo esc_attr(get_option('jas_sp_bot_token', '')); ?>"></label>
+                    <label><span><?php esc_html_e('Shared Bot API Token', 'jas-server-profiles'); ?></span><input type="password" name="bot_token" autocomplete="new-password" value="<?php echo esc_attr(get_option('jas_sp_bot_token', '')); ?>"></label>
                     <label><span><?php esc_html_e('Discord OAuth Client ID', 'jas-server-profiles'); ?></span><input type="text" name="discord_client_id" value="<?php echo esc_attr(get_option('jas_sp_discord_client_id', '')); ?>"></label>
                     <label><span><?php esc_html_e('Discord OAuth Client Secret', 'jas-server-profiles'); ?></span><input type="password" name="discord_client_secret" value="<?php echo esc_attr(get_option('jas_sp_discord_client_secret', '')); ?>" autocomplete="new-password"></label>
                     <label><span><?php esc_html_e('Discord Bot Token', 'jas-server-profiles'); ?></span><input type="password" name="discord_bot_token" value="<?php echo esc_attr(get_option('jas_sp_discord_bot_token', '')); ?>" autocomplete="new-password"></label>
                     <label><span><?php esc_html_e('Discord Admin Role IDs', 'jas-server-profiles'); ?></span><input type="text" name="discord_admin_role_ids" value="<?php echo esc_attr(get_option('jas_sp_discord_admin_role_ids', '')); ?>" placeholder="123,456"></label>
                     <label><span><?php esc_html_e('Redirect URL', 'jas-server-profiles'); ?></span><input type="text" readonly value="<?php echo esc_attr(JAS_SP_Auth::redirect_uri()); ?>"></label>
                     <label><span><?php esc_html_e('Bot API URL', 'jas-server-profiles'); ?></span><input type="url" name="bot_api_url" value="<?php echo esc_attr(get_option('jas_sp_bot_api_url', '')); ?>" placeholder="https://your-wispbyte-bot.example.com"></label>
-                    <label><span><?php esc_html_e('Bot API Token', 'jas-server-profiles'); ?></span><input type="text" name="bot_api_token" value="<?php echo esc_attr(get_option('jas_sp_bot_api_token', get_option('jas_sp_bot_token', ''))); ?>"></label>
+                    <label><span><?php esc_html_e('Bot API Token', 'jas-server-profiles'); ?></span><input type="password" name="bot_api_token" autocomplete="new-password" value="<?php echo esc_attr(get_option('jas_sp_bot_api_token', get_option('jas_sp_bot_token', ''))); ?>"></label>
                     <label class="jas-sp-check"><input type="checkbox" name="require_login" <?php checked(get_option('jas_sp_require_login', 1), 1); ?>> <?php esc_html_e('Require sign-in before site access', 'jas-server-profiles'); ?></label>
                     <button type="submit"><?php esc_html_e('Save Settings', 'jas-server-profiles'); ?></button>
                 </form>
                 <form method="post" class="jas-sp-inline-action">
                     <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
                     <input type="hidden" name="jas_sp_front_action" value="bot_api_test">
-                    <button type="submit"><?php esc_html_e('Test Bot API Connection', 'jas-server-profiles'); ?></button>
+                    <button type="submit" class="jas-sp-secondary"><?php esc_html_e('Test Bot API Connection', 'jas-server-profiles'); ?></button>
                 </form>
                 <?php if ($last_bot_api_test) : ?>
                     <div class="jas-sp-debug">
@@ -1419,16 +1545,10 @@ class JAS_SP_Shortcodes
                     </div>
                 <?php endif; ?>
             </section>
+            <?php endif; ?>
 
+            <?php if ($current_view === 'chat-logs') : ?>
             <section class="jas-sp-panel">
-                <h3><?php esc_html_e('Recent Bot Activity', 'jas-server-profiles'); ?></h3>
-                <?php echo self::table(array('Action', 'Actor', 'Result', 'Created'), array_map(function ($row) {
-                    return array($row->action_type, $row->actor, $row->result, $row->created_at);
-                }, $bulk_actions)); ?>
-            </section>
-
-            <section class="jas-sp-panel">
-                <h3><?php esc_html_e('Admin Chat Logs', 'jas-server-profiles'); ?></h3>
                 <div class="jas-sp-log-meta">
                     <span><?php printf(esc_html__('Logging from: %s', 'jas-server-profiles'), esc_html($message_logging_started_at ?: __('Waiting for bot sync', 'jas-server-profiles'))); ?></span>
                     <?php if ($last_message_index_sync) : ?>
@@ -1442,11 +1562,12 @@ class JAS_SP_Shortcodes
                     <?php endif; ?>
                 </div>
                 <form method="get" class="jas-sp-filter-form">
+                    <?php self::filter_route_fields($view_url); ?>
                     <label><span><?php esc_html_e('User IDs', 'jas-server-profiles'); ?></span><input type="text" name="message_users" value="<?php echo esc_attr($_GET['message_users'] ?? ''); ?>" placeholder="<?php esc_attr_e('Comma-separated Discord IDs', 'jas-server-profiles'); ?>"></label>
                     <label><span><?php esc_html_e('Channel', 'jas-server-profiles'); ?></span><input type="text" name="message_channel" value="<?php echo esc_attr($_GET['message_channel'] ?? ''); ?>" placeholder="<?php esc_attr_e('Channel ID or name', 'jas-server-profiles'); ?>"></label>
                     <label><span><?php esc_html_e('Sort', 'jas-server-profiles'); ?></span><select name="message_sort"><option value="posted_desc" <?php selected($_GET['message_sort'] ?? '', 'posted_desc'); ?>><?php esc_html_e('Newest first', 'jas-server-profiles'); ?></option><option value="posted_asc" <?php selected($_GET['message_sort'] ?? '', 'posted_asc'); ?>><?php esc_html_e('Oldest first', 'jas-server-profiles'); ?></option><option value="user" <?php selected($_GET['message_sort'] ?? '', 'user'); ?>><?php esc_html_e('User', 'jas-server-profiles'); ?></option><option value="channel" <?php selected($_GET['message_sort'] ?? '', 'channel'); ?>><?php esc_html_e('Channel', 'jas-server-profiles'); ?></option></select></label>
                     <button type="submit"><?php esc_html_e('Pull Chat Logs', 'jas-server-profiles'); ?></button>
-                    <button type="submit" name="jas_sp_messages_export" value="1"><?php esc_html_e('Export CSV', 'jas-server-profiles'); ?></button>
+                    <button type="submit" class="jas-sp-secondary" name="jas_sp_messages_export" value="1"><?php echo self::icon('download'); ?><?php esc_html_e('Export CSV', 'jas-server-profiles'); ?></button>
                 </form>
                 <div class="jas-sp-message-index">
                     <?php if (!$message_rows) : ?>
@@ -1454,7 +1575,7 @@ class JAS_SP_Shortcodes
                     <?php endif; ?>
                     <?php foreach ($message_rows as $message_row) : ?>
                         <article class="jas-sp-message-row">
-                            <img src="<?php echo esc_url($message_row->discord_author_avatar); ?>" alt="">
+                            <?php if ($message_row->discord_author_avatar) : ?><img src="<?php echo esc_url($message_row->discord_author_avatar); ?>" alt="" loading="lazy" width="40" height="40"><?php endif; ?>
                             <div>
                                 <header>
                                     <strong><?php echo esc_html($message_row->discord_author_name ?: $message_row->discord_author_id); ?></strong>
@@ -1470,17 +1591,27 @@ class JAS_SP_Shortcodes
                     <?php endforeach; ?>
                 </div>
             </section>
+            <?php endif; ?>
 
+            <?php if ($current_view === 'roles') : ?>
             <section class="jas-sp-panel">
                 <h3><?php esc_html_e('Role Groups', 'jas-server-profiles'); ?></h3>
+                <?php if ($groups) : ?>
+                    <div class="jas-sp-group-links">
+                        <a href="<?php echo esc_url($view_url); ?>" <?php echo $editing_group ? '' : 'aria-current="page"'; ?>><?php echo self::icon('plus'); ?><?php esc_html_e('New group', 'jas-server-profiles'); ?></a>
+                        <?php foreach ($groups as $group) : ?>
+                            <a href="<?php echo esc_url(add_query_arg('jas_sp_group', $group->slug, $view_url)); ?>" <?php echo $group === $editing_group ? 'aria-current="page"' : ''; ?>><?php echo esc_html($group->label); ?></a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
                 <form method="post">
                     <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
                     <input type="hidden" name="jas_sp_front_action" value="role_group">
-                    <label><span><?php esc_html_e('Slug', 'jas-server-profiles'); ?></span><input type="text" name="slug" required></label>
-                    <label><span><?php esc_html_e('Label', 'jas-server-profiles'); ?></span><input type="text" name="label" required></label>
-                    <label><span><?php esc_html_e('Mode', 'jas-server-profiles'); ?></span><select name="mode"><option value="single">Single option</option><option value="multi">Multiple options</option></select></label>
-                    <label class="jas-sp-check"><input type="checkbox" name="is_community_selectable" checked> <?php esc_html_e('Community selectable', 'jas-server-profiles'); ?></label>
-                    <?php echo self::role_options_fields(); ?>
+                    <label><span><?php esc_html_e('Group key', 'jas-server-profiles'); ?></span><input type="text" name="slug" value="<?php echo esc_attr($editing_group->slug ?? ''); ?>" <?php echo $editing_group ? 'readonly' : 'required'; ?>></label>
+                    <label><span><?php esc_html_e('Group name', 'jas-server-profiles'); ?></span><input type="text" name="label" value="<?php echo esc_attr($editing_group->label ?? ''); ?>" required></label>
+                    <label><span><?php esc_html_e('Selection mode', 'jas-server-profiles'); ?></span><select name="mode"><option value="single"><?php esc_html_e('Single choice', 'jas-server-profiles'); ?></option><option value="multi" <?php selected($editing_group->mode ?? '', 'multi'); ?>><?php esc_html_e('Multiple choices', 'jas-server-profiles'); ?></option></select></label>
+                    <label class="jas-sp-check"><input type="checkbox" name="is_community_selectable" <?php checked(!$editing_group || $editing_group->is_community_selectable); ?>> <?php esc_html_e('Community selectable', 'jas-server-profiles'); ?></label>
+                    <?php echo self::role_options_fields(json_decode($editing_group->options_json ?? '[]', true) ?: array()); ?>
                     <button type="submit"><?php esc_html_e('Save Role Group', 'jas-server-profiles'); ?></button>
                 </form>
 
@@ -1495,8 +1626,7 @@ class JAS_SP_Shortcodes
                     <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
                     <input type="hidden" name="jas_sp_front_action" value="auto_rule">
                     <label><span><?php esc_html_e('Trigger Role ID', 'jas-server-profiles'); ?></span><input type="text" name="trigger_role_id" required></label>
-                    <label><span><?php esc_html_e('Role Group Slug', 'jas-server-profiles'); ?></span><input type="text" name="role_group_slug" required></label>
-                    <label><span><?php esc_html_e('Option Value', 'jas-server-profiles'); ?></span><input type="text" name="option_value" required></label>
+                    <?php self::role_choice_field($groups); ?>
                     <label class="jas-sp-check"><input type="checkbox" name="remove_trigger_role"> <?php esc_html_e('Remove trigger role after applying bundle', 'jas-server-profiles'); ?></label>
                     <label class="jas-sp-check"><input type="checkbox" name="enabled" checked> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
                     <button type="submit"><?php esc_html_e('Add Rule', 'jas-server-profiles'); ?></button>
@@ -1512,8 +1642,7 @@ class JAS_SP_Shortcodes
                 <form method="post">
                     <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
                     <input type="hidden" name="jas_sp_front_action" value="join_default">
-                    <label><span><?php esc_html_e('Role Group Slug', 'jas-server-profiles'); ?></span><input type="text" name="group_slug" required></label>
-                    <label><span><?php esc_html_e('Option Value', 'jas-server-profiles'); ?></span><input type="text" name="option_value" required></label>
+                    <?php self::role_choice_field($groups); ?>
                     <label class="jas-sp-check"><input type="checkbox" name="enabled" checked> <?php esc_html_e('Enabled', 'jas-server-profiles'); ?></label>
                     <button type="submit"><?php esc_html_e('Add Join Default', 'jas-server-profiles'); ?></button>
                 </form>
@@ -1523,15 +1652,20 @@ class JAS_SP_Shortcodes
                 }, $join_defaults)); ?>
             </section>
 
+            <?php endif; ?>
+            <?php if ($current_view === 'points') : ?>
             <section class="jas-sp-panel">
-                <h3><?php esc_html_e('Points', 'jas-server-profiles'); ?></h3>
+                <h3><?php esc_html_e('Point assignment rules', 'jas-server-profiles'); ?></h3>
                 <form method="post">
                     <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
                     <input type="hidden" name="jas_sp_front_action" value="point_rules">
                     <?php echo self::point_rules_fields($point_rules); ?>
                     <button type="submit"><?php esc_html_e('Save Point Rules', 'jas-server-profiles'); ?></button>
                 </form>
+            </section>
 
+            <section class="jas-sp-panel">
+                <h3><?php esc_html_e('Adjust points', 'jas-server-profiles'); ?></h3>
                 <form method="post">
                     <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
                     <input type="hidden" name="jas_sp_front_action" value="points">
@@ -1539,7 +1673,7 @@ class JAS_SP_Shortcodes
                     <label><span><?php esc_html_e('Transaction Type', 'jas-server-profiles'); ?></span><select name="transaction_type"><option value="earned"><?php esc_html_e('Earned', 'jas-server-profiles'); ?></option><option value="redeemed"><?php esc_html_e('Redeemed', 'jas-server-profiles'); ?></option><option value="deduction"><?php esc_html_e('Deduction', 'jas-server-profiles'); ?></option></select></label>
                     <label><span><?php esc_html_e('Amount', 'jas-server-profiles'); ?></span><input type="number" name="amount" min="1" required></label>
                     <label><span><?php esc_html_e('Reason', 'jas-server-profiles'); ?></span><input type="text" name="reason" required></label>
-                    <button type="submit"><?php esc_html_e('Record Point Transaction', 'jas-server-profiles'); ?></button>
+                    <button type="submit"><?php esc_html_e('Record adjustment', 'jas-server-profiles'); ?></button>
                 </form>
 
                 <?php echo self::table(array('Discord User', 'Display Name', 'Lifetime', 'Redeemed', 'Total', 'Deductions'), array_map(function ($profile) {
@@ -1550,21 +1684,53 @@ class JAS_SP_Shortcodes
             <section class="jas-sp-panel">
                 <h3><?php esc_html_e('Admin Point Transactions', 'jas-server-profiles'); ?></h3>
                 <form method="get" class="jas-sp-filter-form">
+                    <?php self::filter_route_fields($view_url); ?>
                     <label><span><?php esc_html_e('Discord User ID', 'jas-server-profiles'); ?></span><input type="text" name="points_user" value="<?php echo esc_attr($_GET['points_user'] ?? ''); ?>"></label>
                     <label><span><?php esc_html_e('Reason Contains', 'jas-server-profiles'); ?></span><input type="text" name="points_reason" value="<?php echo esc_attr($_GET['points_reason'] ?? ''); ?>"></label>
                     <label><span><?php esc_html_e('Type', 'jas-server-profiles'); ?></span><select name="points_type"><option value=""><?php esc_html_e('Any', 'jas-server-profiles'); ?></option><option value="earned" <?php selected($_GET['points_type'] ?? '', 'earned'); ?>><?php esc_html_e('Earned', 'jas-server-profiles'); ?></option><option value="redeemed" <?php selected($_GET['points_type'] ?? '', 'redeemed'); ?>><?php esc_html_e('Redeemed', 'jas-server-profiles'); ?></option><option value="deduction" <?php selected($_GET['points_type'] ?? '', 'deduction'); ?>><?php esc_html_e('Deduction', 'jas-server-profiles'); ?></option></select></label>
                     <label><span><?php esc_html_e('From', 'jas-server-profiles'); ?></span><input type="date" name="points_from" value="<?php echo esc_attr($_GET['points_from'] ?? ''); ?>"></label>
                     <label><span><?php esc_html_e('To', 'jas-server-profiles'); ?></span><input type="date" name="points_to" value="<?php echo esc_attr($_GET['points_to'] ?? ''); ?>"></label>
                     <button type="submit"><?php esc_html_e('Filter Audit', 'jas-server-profiles'); ?></button>
-                    <button type="submit" name="jas_sp_points_export" value="1"><?php esc_html_e('Export CSV', 'jas-server-profiles'); ?></button>
+                    <button type="submit" class="jas-sp-secondary" name="jas_sp_points_export" value="1"><?php echo self::icon('download'); ?><?php esc_html_e('Export CSV', 'jas-server-profiles'); ?></button>
                 </form>
                 <?php echo self::table(array('Date', 'User', 'Type', 'Delta', 'Reason', 'Total After'), array_map(function ($row) {
                     return array($row->created_at, $row->display_name ?: $row->discord_username ?: $row->discord_user_id, $row->transaction_type, $row->delta, $row->reason, $row->total_after);
                 }, $points_audit)); ?>
             </section>
+            <?php endif; ?>
+            </div>
+            </div>
         </div>
         <?php
         return ob_get_clean();
+    }
+
+    private static function filter_route_fields($url)
+    {
+        parse_str((string) wp_parse_url($url, PHP_URL_QUERY), $params);
+        foreach ($params as $key => $value) {
+            if (is_scalar($value)) {
+                printf('<input type="hidden" name="%s" value="%s">', esc_attr($key), esc_attr($value));
+            }
+        }
+    }
+
+    private static function icon($name)
+    {
+        // Lucide icons, ISC licensed.
+        $icons = array(
+            'layout' => '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M9 9v12"/>',
+            'shield' => '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.68-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+            'coins' => '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4M17.27 14l.71.71-2.83 2.83"/>',
+            'message' => '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/>',
+            'settings' => '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
+            'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
+            'download' => '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-3 5 5 5-5m-5 5V3"/>',
+            'arrow-up-right' => '<path d="M7 7h10v10M7 17 17 7"/>',
+            'plus' => '<path d="M12 5v14M5 12h14"/>',
+            'trash' => '<path d="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6"/>',
+        );
+        return '<svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' . ($icons[$name] ?? '') . '</svg>';
     }
 
     private static function table($headers, $rows)

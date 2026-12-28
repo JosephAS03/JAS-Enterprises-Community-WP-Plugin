@@ -118,8 +118,18 @@
 
 .jas-sp-config-row-points {
     align-items: end;
-    grid-template-columns: repeat(5, minmax(130px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
 }
+
+.jas-sp-point-rules-builder [hidden] { display: none !important; }
+.jas-sp-point-rules-builder .button,
+.jas-sp-point-rules-builder .jas-sp-rule-actions {
+    align-items: center;
+    display: inline-flex;
+    gap: 6px;
+}
+.jas-sp-point-rules-builder .jas-sp-rule-actions { justify-content: space-between; }
+.jas-sp-point-rules-builder .jas-sp-add-point-rule { justify-self: start; }
 
 .jas-sp-config-row > label:not(.jas-sp-check) {
     display: grid;
@@ -148,8 +158,7 @@
 }
 
 @media (max-width: 1200px) {
-    .jas-sp-config-row,
-    .jas-sp-config-row-points {
+    .jas-sp-config-row:not(.jas-sp-config-row-points) {
         grid-template-columns: 1fr;
     }
 }

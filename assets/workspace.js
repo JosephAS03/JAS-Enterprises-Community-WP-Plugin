@@ -1,0 +1,64 @@
+(function () {
+    document.querySelectorAll('.jas-sp-member-role-form').forEach(function (form) {
+        var inputs = Array.from(form.querySelectorAll('input[type="checkbox"]:not(:disabled)'));
+        var save = form.querySelector('button[type="submit"]');
+        var discard = form.querySelector('button[type="reset"]');
+        var status = form.querySelector('[data-role-status]');
+
+        function render() {
+            form.querySelectorAll('.jas-sp-member-category').forEach(function (group) {
+                group.querySelector('[data-role-count]').textContent = group.querySelectorAll('input:checked').length;
+            });
+            var dirty = inputs.some(function (input) { return input.checked !== input.defaultChecked; });
+            save.disabled = !dirty;
+            discard.hidden = !dirty;
+            status.textContent = dirty ? status.dataset.dirty : status.dataset.clean;
+        }
+
+        form.addEventListener('change', function (event) {
+            var input = event.target;
+            var group = input.closest('.jas-sp-member-category[data-mode="single"]');
+            if (group && input.checked) {
+                group.querySelectorAll('input[type="checkbox"]:not(:disabled)').forEach(function (other) {
+                    if (other !== input) {
+                        other.checked = false;
+                    }
+                });
+            }
+            render();
+        });
+        form.addEventListener('reset', function () {
+            window.requestAnimationFrame(render);
+        });
+        window.addEventListener('pageshow', render);
+        render();
+    });
+
+    document.querySelectorAll('[data-role-builder]').forEach(function (builder) {
+        var list = builder.querySelector('[data-role-list]');
+        var add = builder.querySelector('[data-add-role]');
+
+        function updateRemove() {
+            var buttons = list.querySelectorAll('[data-remove-role]');
+            buttons.forEach(function (button) { button.disabled = buttons.length === 1; });
+        }
+
+        add.addEventListener('click', function () {
+            var index = Number(builder.dataset.nextIndex);
+            var template = builder.querySelector('template');
+            list.insertAdjacentHTML('beforeend', template.innerHTML.replace(/__index__/g, String(index)));
+            builder.dataset.nextIndex = index + 1;
+            updateRemove();
+            list.lastElementChild.querySelector('input').focus();
+        });
+        list.addEventListener('click', function (event) {
+            var remove = event.target.closest('[data-remove-role]');
+            if (remove && !remove.disabled) {
+                remove.closest('[data-role-row]').remove();
+                updateRemove();
+                add.focus();
+            }
+        });
+        updateRemove();
+    });
+})();

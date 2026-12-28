@@ -1,0 +1,413 @@
+.jas-sp-workspace {
+    --jas-base: #1c1d22;
+    --jas-rail: #23242a;
+    --jas-control: #292b33;
+    --jas-hover: #343640;
+    --jas-line: #3b3e48;
+    --jas-text: #f2f3f5;
+    --jas-muted: #b7bbc6;
+    --jas-accent: #5260dd;
+    --jas-link: #adb6ff;
+    --jas-focus: #99a4ff;
+    background: var(--jas-base);
+    color: var(--jas-text);
+    border: 1px solid var(--jas-line);
+    border-radius: 8px;
+    color-scheme: dark;
+    font: 400 15px/1.5 "Ginto", Inter, "Segoe UI", Arial, sans-serif;
+    letter-spacing: 0;
+    text-align: left;
+    word-break: normal;
+}
+
+.jas-sp-workspace *,
+.jas-sp-workspace { box-sizing: border-box; }
+.jas-sp-workspace [hidden] { display: none !important; }
+.jas-sp-workspace svg { display: block; flex: none; }
+.jas-sp-workspace h2,
+.jas-sp-workspace h3 {
+    color: var(--jas-text);
+    font-family: "Ginto Nord Black", "Ginto", "Segoe UI", Arial, sans-serif;
+    font-weight: 900;
+    letter-spacing: 0;
+    line-height: 1.2;
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-transform: none;
+}
+.jas-sp-workspace p { margin: 0; }
+.jas-sp-workspace a { color: var(--jas-link); }
+.jas-sp-workspace a:focus-visible,
+.jas-sp-workspace button:focus-visible,
+.jas-sp-workspace input:focus-visible,
+.jas-sp-workspace select:focus-visible,
+.jas-sp-workspace summary:focus-visible {
+    outline: 2px solid var(--jas-focus);
+    outline-offset: 2px;
+}
+.jas-sp-workspace button {
+    align-items: center;
+    background: var(--jas-accent);
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: white;
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    font-weight: 700;
+    gap: 7px;
+    justify-content: center;
+    letter-spacing: 0;
+    line-height: 1.25;
+    min-height: 40px;
+    max-width: 100%;
+    padding: 8px 13px;
+    text-align: center;
+    text-transform: none;
+    overflow-wrap: anywhere;
+}
+.jas-sp-workspace button:hover { background: #4654cb; }
+.jas-sp-workspace button:disabled { cursor: default; opacity: .55; }
+.jas-sp-workspace button.jas-sp-secondary {
+    background: var(--jas-control);
+    border-color: var(--jas-line);
+    color: var(--jas-text);
+}
+.jas-sp-workspace button.jas-sp-secondary:hover { background: var(--jas-hover); }
+.jas-sp-workspace input[type="checkbox"] {
+    appearance: auto;
+    accent-color: var(--jas-accent);
+    width: 18px;
+    height: 18px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    flex: none;
+}
+
+.jas-sp-member-body {
+    display: grid;
+    gap: 22px;
+    margin-inline: auto;
+    max-width: 780px;
+    padding: 28px;
+    width: 100%;
+}
+.jas-sp-member-header {
+    align-items: center;
+    display: grid;
+    gap: 16px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.jas-sp-member-avatar {
+    border: 2px solid var(--jas-line);
+    border-radius: 50%;
+    display: block;
+    height: 72px;
+    object-fit: cover;
+    width: 72px;
+}
+.jas-sp-member-name h2 { font-size: 30px; }
+.jas-sp-member-name p,
+.jas-sp-member-balance span,
+.jas-sp-current-roles p,
+.jas-sp-member-actions > span {
+    color: var(--jas-muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.jas-sp-member-balance {
+    border-inline-start: 1px solid var(--jas-line);
+    padding-inline-start: 16px;
+    text-align: end;
+}
+.jas-sp-member-balance strong {
+    display: block;
+    font-size: 24px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+.jas-sp-current-roles {
+    border-block: 1px solid var(--jas-line);
+    display: grid;
+    gap: 8px;
+    padding-block: 14px;
+}
+.jas-sp-current-roles h3 { color: var(--jas-muted); font: inherit; font-size: 13px; font-weight: 700; }
+.jas-sp-current-roles ul,
+.jas-sp-member-options {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.jas-sp-current-roles ul { display: flex; flex-wrap: wrap; gap: 6px; }
+.jas-sp-current-roles li {
+    background: var(--jas-control);
+    border: 1px solid var(--jas-line);
+    border-radius: 4px;
+    color: var(--jas-text);
+    font-size: 13px;
+    margin: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    padding: 2px 8px;
+}
+.jas-sp-workspace .jas-sp-member-section-title { font-size: 20px; margin-bottom: -8px; }
+.jas-sp-member-categories { display: grid; gap: 8px; }
+.jas-sp-member-category { border: 1px solid var(--jas-line); border-radius: 6px; }
+.jas-sp-member-category summary {
+    align-items: center;
+    background: var(--jas-control);
+    border-radius: 5px;
+    color: var(--jas-text);
+    cursor: pointer;
+    display: grid;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) auto 18px;
+    list-style: none;
+    min-height: 54px;
+    padding: 8px 12px;
+}
+.jas-sp-member-category summary::-webkit-details-marker { display: none; }
+.jas-sp-member-category summary:hover { background: var(--jas-hover); }
+.jas-sp-member-category[open] summary { border-radius: 5px 5px 0 0; border-bottom: 1px solid var(--jas-line); }
+.jas-sp-member-category[open] summary svg { transform: rotate(180deg); }
+.jas-sp-category-name { font-weight: 700; overflow-wrap: anywhere; }
+.jas-sp-category-name small,
+.jas-sp-category-count,
+.jas-sp-member-option small {
+    color: var(--jas-muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+.jas-sp-category-name small,
+.jas-sp-member-option small:not(.jas-sp-option-source) { display: block; }
+.jas-sp-member-options li { margin: 0; padding: 0; }
+.jas-sp-member-options li + li { border-top: 1px solid var(--jas-line); }
+.jas-sp-member-option {
+    align-items: center;
+    color: var(--jas-text);
+    cursor: pointer;
+    display: flex;
+    gap: 10px;
+    min-height: 44px;
+    overflow-wrap: anywhere;
+    padding: 9px 12px;
+}
+.jas-sp-member-option:hover { background: var(--jas-control); }
+.jas-sp-member-option:has(input:disabled) { cursor: default; }
+.jas-sp-member-option strong { font-family: inherit; font-weight: 700; }
+.jas-sp-option-source { margin-inline-start: auto; text-align: end; max-width: 40%; }
+.jas-sp-member-actions {
+    align-items: center;
+    border-top: 1px solid var(--jas-line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 18px;
+    padding-top: 14px;
+}
+.jas-sp-member-actions > span { margin-inline-end: auto; }
+.jas-sp-member-actions > span:empty { display: none; }
+.jas-sp-feedback {
+    border-inline-start: 3px solid #54b88d;
+    color: #b6ecd4;
+    padding: 7px 12px;
+}
+.jas-sp-feedback[data-error="true"] { border-color: #f17f87; color: #ffb4bb; }
+.jas-sp-workspace .jas-sp-empty { color: var(--jas-muted); font-size: 14px; }
+
+.jas-sp-manager {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    min-height: 480px;
+}
+.jas-sp-manager-sidebar {
+    background: var(--jas-rail);
+    border-inline-end: 1px solid var(--jas-line);
+    border-radius: 7px 0 0 7px;
+    min-width: 0;
+}
+.jas-sp-server-name {
+    align-content: center;
+    border-bottom: 1px solid var(--jas-line);
+    color: var(--jas-text);
+    font-weight: 700;
+    min-height: 58px;
+    padding: 12px 14px;
+}
+.jas-sp-manager-sidebar nav { display: grid; gap: 3px; padding: 9px; }
+.jas-sp-manager-sidebar a,
+.jas-sp-back-profile {
+    align-items: center;
+    border-radius: 5px;
+    color: var(--jas-muted);
+    display: flex;
+    gap: 8px;
+    min-height: 38px;
+    overflow-wrap: anywhere;
+    padding: 6px 8px;
+    text-decoration: none;
+}
+.jas-sp-manager-sidebar a:hover,
+.jas-sp-manager-sidebar a[aria-current="page"],
+.jas-sp-back-profile:hover {
+    background: var(--jas-hover);
+    color: var(--jas-text);
+}
+.jas-sp-manager-sidebar a[aria-current="page"] svg { color: var(--jas-link); }
+.jas-sp-manager-header {
+    align-items: center;
+    border-bottom: 1px solid var(--jas-line);
+    display: flex;
+    gap: 9px;
+    min-height: 58px;
+    padding: 9px 18px;
+}
+.jas-sp-manager-header > svg { color: var(--jas-muted); }
+.jas-sp-manager-header h2 { font-size: 19px; }
+.jas-sp-back-profile { font-size: 13px; margin-inline-start: auto; }
+.jas-sp-manager-body { display: grid; gap: 18px; min-width: 0; padding: 18px; }
+.jas-sp-manager .jas-sp-panel,
+.jas-sp-manager .jas-sp-panel:nth-of-type(odd) {
+    background: transparent !important;
+    border: 0;
+    border-radius: 0;
+    border-top: 1px solid var(--jas-line);
+    margin: 0;
+    min-width: 0;
+    padding: 16px 0 0;
+}
+.jas-sp-manager .jas-sp-panel:first-child { border-top: 0; padding-top: 0; }
+.jas-sp-manager .jas-sp-panel h3 { font-size: 16px; margin-bottom: 12px; }
+.jas-sp-manager .jas-sp-overview-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+    gap: 8px;
+}
+.jas-sp-manager .jas-sp-overview-grid article {
+    background: var(--jas-rail) !important;
+    border-color: var(--jas-line);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.jas-sp-manager .jas-sp-panel form {
+    align-items: end;
+    grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+    gap: 10px;
+}
+.jas-sp-manager .jas-sp-panel form > button { justify-self: start; }
+.jas-sp-manager .jas-sp-panel label:not(.jas-sp-check) {
+    align-self: start;
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+.jas-sp-manager .jas-sp-panel label > span {
+    color: var(--jas-muted);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-transform: none;
+}
+.jas-sp-manager .jas-sp-panel input:not([type="checkbox"]),
+.jas-sp-manager .jas-sp-panel select {
+    background: var(--jas-base);
+    border: 1px solid var(--jas-line);
+    border-radius: 5px;
+    color: var(--jas-text);
+    font: inherit;
+    font-size: 14px;
+    min-height: 40px;
+    min-width: 0;
+    width: 100%;
+}
+.jas-sp-manager .jas-sp-panel input::placeholder { color: #989da9; }
+.jas-sp-manager .jas-sp-panel label.jas-sp-check {
+    align-items: center;
+    display: flex;
+    font-size: 13px;
+    gap: 8px;
+    margin: 0;
+    min-height: 40px;
+}
+.jas-sp-manager .jas-sp-visual-config { grid-column: 1 / -1; min-width: 0; }
+.jas-sp-manager .jas-sp-visual-config > button { justify-self: start; }
+.jas-sp-group-links { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.jas-sp-group-links a {
+    align-items: center;
+    border: 1px solid var(--jas-line);
+    border-radius: 5px;
+    color: var(--jas-muted);
+    display: inline-flex;
+    gap: 5px;
+    min-height: 36px;
+    overflow-wrap: anywhere;
+    padding: 5px 9px;
+    text-decoration: none;
+    max-width: 100%;
+}
+.jas-sp-group-links a:hover, .jas-sp-group-links a[aria-current="page"] {
+    background: var(--jas-control);
+    color: var(--jas-text);
+}
+.jas-sp-manager .jas-sp-config-row {
+    align-items: end;
+    border-color: var(--jas-line);
+    grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+    min-width: 0;
+}
+.jas-sp-manager .jas-sp-config-row-points {
+    grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+}
+.jas-sp-workspace .jas-sp-add-point-rule { justify-self: start; }
+.jas-sp-rule-actions { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
+.jas-sp-workspace .jas-sp-remove-point-rule { width: 40px; padding: 0; }
+.jas-sp-workspace .jas-sp-remove-point-rule:hover { color: #ffb4bb; }
+.jas-sp-manager .jas-sp-table-wrap { max-width: 100%; margin-top: 14px; overflow-x: auto; }
+.jas-sp-manager .jas-sp-table { margin: 0; }
+.jas-sp-manager .jas-sp-table th,
+.jas-sp-manager .jas-sp-table td { border-color: var(--jas-line); }
+.jas-sp-manager .jas-sp-message-row {
+    background: transparent !important;
+    border: 0;
+    border-bottom: 1px solid var(--jas-line);
+    border-radius: 0;
+    grid-template-columns: 40px minmax(0, 1fr);
+    overflow-wrap: anywhere;
+}
+.jas-sp-manager .jas-sp-message-row:hover { background: var(--jas-rail) !important; }
+.jas-sp-manager .jas-sp-message-row > div { grid-column: 2; }
+.jas-sp-manager .jas-sp-message-row img { width: 40px; height: 40px; }
+.jas-sp-manager .jas-sp-message-row header { flex-wrap: wrap; }
+.jas-sp-manager .jas-sp-message-row p { white-space: pre-wrap; }
+.jas-sp-manager .jas-sp-message-row a { background: transparent; color: var(--jas-link); padding-inline: 0; }
+.jas-sp-manager .jas-sp-log-meta { margin-bottom: 12px; }
+.jas-sp-manager .jas-sp-debug code { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+@media (max-width: 680px) {
+    .jas-sp-manager { grid-template-columns: minmax(0, 1fr); }
+    .jas-sp-manager-sidebar { border: 0; border-bottom: 1px solid var(--jas-line); border-radius: 7px 7px 0 0; }
+    .jas-sp-server-name { min-height: 0; padding-block: 8px; }
+    .jas-sp-manager-sidebar nav { grid-template-columns: repeat(auto-fit, minmax(min(103px, 100%), 1fr)); gap: 4px; }
+    .jas-sp-manager-sidebar a { font-size: 13px; }
+    .jas-sp-manager-body, .jas-sp-member-body { padding: 14px; }
+}
+@media (max-width: 460px) {
+    .jas-sp-member-header { grid-template-columns: 54px minmax(0, 1fr); gap: 10px; }
+    .jas-sp-member-avatar { width: 54px; height: 54px; }
+    .jas-sp-member-name h2 { font-size: 22px; }
+    .jas-sp-member-balance {
+        align-items: center;
+        border: 0;
+        display: flex;
+        gap: 8px;
+        grid-column: 1 / -1;
+        padding: 0;
+        text-align: start;
+    }
+    .jas-sp-member-balance strong { font-size: 20px; }
+}
