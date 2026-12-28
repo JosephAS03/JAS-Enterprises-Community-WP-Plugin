@@ -909,6 +909,10 @@ class JAS_SP_Shortcodes
             self::redirect_with_notice('point-rules-saved');
         }
 
+        if ($action === 'point_recovery_preview' || $action === 'point_recovery_apply') {
+            self::handle_point_recovery($action);
+        }
+
         if ($action === 'points') {
             $discord_user_id = sanitize_text_field(wp_unslash($_POST['discord_user_id'] ?? ''));
             $amount = abs(intval($_POST['amount'] ?? 0));
@@ -937,10 +941,101 @@ class JAS_SP_Shortcodes
     private static function redirect_with_notice($notice)
     {
         $action = sanitize_key(wp_unslash($_POST['jas_sp_front_action'] ?? ''));
-        $views = array('role_group' => 'roles', 'auto_rule' => 'roles', 'join_default' => 'roles', 'point_rules' => 'points', 'points' => 'points', 'settings' => 'settings', 'bot_api_test' => 'settings');
+        $views = array('role_group' => 'roles', 'auto_rule' => 'roles', 'join_default' => 'roles', 'point_rules' => 'points', 'points' => 'points', 'point_recovery_preview' => 'points', 'point_recovery_apply' => 'points', 'settings' => 'settings', 'bot_api_test' => 'settings');
         $url = wp_get_referer() ?: (get_permalink(get_option('jas_sp_dashboard_page_id')) ?: home_url('/'));
-        wp_safe_redirect(add_query_arg(array('jas_sp_notice' => $notice, 'jas_sp_view' => $views[$action] ?? 'overview'), $url));
+        $anchor = strpos($action, 'point_recovery_') === 0 ? '#jas-sp-point-recovery' : '';
+        wp_safe_redirect(add_query_arg(array('jas_sp_notice' => $notice, 'jas_sp_view' => $views[$action] ?? 'overview'), $url) . $anchor);
         exit;
+    }
+
+    private static function handle_point_recovery($action)
+    {
+        $user_id = get_current_user_id();
+        $key = 'jas_sp_point_recovery_' . $user_id;
+        if ($action === 'point_recovery_preview') {
+            $input = array(
+                'from' => sanitize_text_field(wp_unslash($_POST['recovery_from'] ?? '')),
+                'through' => sanitize_text_field(wp_unslash($_POST['recovery_through'] ?? '')),
+                'memberId' => sanitize_text_field(wp_unslash($_POST['recovery_user'] ?? '')),
+                'channelId' => sanitize_text_field(wp_unslash($_POST['recovery_channel'] ?? '')),
+            );
+            $preview = self::point_recovery_request('/wordpress/point-recovery', $input + array('pointRules' => self::get_point_rules_for_display()), 30);
+            if (is_wp_error($preview)) {
+                set_transient($key, array('input' => $input, 'error' => $preview->get_error_message()), 15 * MINUTE_IN_SECONDS);
+                self::redirect_with_notice('point-scan-failed');
+            }
+            foreach ($preview['awards'] as $award) {
+                if (!is_string($award['key'] ?? null) || strlen($award['key']) > 512 || !preg_match('/^\d{17,20}$/', $award['userId'] ?? '')
+                    || !is_int($award['amount'] ?? null) || $award['amount'] < 1 || !is_string($award['reason'] ?? null)) {
+                    set_transient($key, array('input' => $input, 'error' => __('The bot returned an invalid award.', 'jas-server-profiles')), 15 * MINUTE_IN_SECONDS);
+                    self::redirect_with_notice('point-scan-failed');
+                }
+            }
+            $preview['token'] = wp_generate_uuid4();
+            $preview['input'] = $input;
+            set_transient($key, $preview, 15 * MINUTE_IN_SECONDS);
+            self::redirect_with_notice('point-scan-complete');
+        }
+
+        $preview = get_transient($key);
+        $token = sanitize_text_field(wp_unslash($_POST['recovery_token'] ?? ''));
+        $selected = array_map('sanitize_text_field', (array) wp_unslash($_POST['recovery_awards'] ?? array()));
+        if (empty($preview['token']) || $token !== $preview['token'] || !$selected) {
+            self::redirect_with_notice('point-recovery-invalid');
+        }
+        $actor = get_user_meta($user_id, 'jas_sp_discord_user_id', true);
+        $errors = 0;
+        $granted = 0;
+        $recorded = array();
+        foreach ($preview['awards'] as $award) {
+            if (!in_array(hash('sha256', $award['key']), $selected, true)) {
+                continue;
+            }
+            $result = JAS_SP_Points::apply_recovery($award, $actor);
+            if (is_wp_error($result)) {
+                $errors++;
+                continue;
+            }
+            $recorded[] = array_intersect_key($award, array('key' => true, 'userId' => true, 'amount' => true));
+            $granted += empty($result['duplicate']) ? 1 : 0;
+        }
+        if ($recorded) {
+            $ack = self::point_recovery_request('/wordpress/point-recovery-recorded', array('awards' => $recorded), 8);
+            if (is_wp_error($ack)) {
+                $errors++;
+            }
+        }
+        $preview['result'] = array('granted' => $granted, 'errors' => $errors);
+        set_transient($key, $preview, 15 * MINUTE_IN_SECONDS);
+        self::redirect_with_notice($errors ? 'point-recovery-partial' : 'point-recovery-complete');
+    }
+
+    private static function point_recovery_request($route, $input, $timeout)
+    {
+        $url = self::normalize_bot_api_url(get_option('jas_sp_bot_api_url', ''));
+        $token = get_option('jas_sp_bot_api_token', get_option('jas_sp_bot_token', ''));
+        if (!$url || !$token) {
+            return new WP_Error('bot_missing', __('Set the Bot API URL and token in Settings.', 'jas-server-profiles'));
+        }
+        $response = wp_remote_post($url . $route, array(
+            'timeout' => $timeout,
+            'redirection' => 0,
+            'headers' => array('x-jas-bot-token' => $token, 'content-type' => 'application/json'),
+            'body' => wp_json_encode($input),
+        ));
+        if (is_wp_error($response)) {
+            return $response;
+        }
+        $status = wp_remote_retrieve_response_code($response);
+        $body = json_decode(wp_remote_retrieve_body($response), true);
+        if ($status !== 200 || empty($body['ok'])) {
+            $message = isset($body['error']) && is_string($body['error']) ? sanitize_text_field($body['error']) : '';
+            return new WP_Error('bot_request_failed', $message ?: sprintf(__('The bot returned HTTP %d.', 'jas-server-profiles'), $status));
+        }
+        if ($route === '/wordpress/point-recovery' && (!is_array($body['awards'] ?? null) || count($body['awards']) > 500)) {
+            return new WP_Error('bot_invalid_response', __('The bot returned an invalid points preview.', 'jas-server-profiles'));
+        }
+        return $body;
     }
 
     private static function csv_to_array($value)
@@ -1533,6 +1628,11 @@ class JAS_SP_Shortcodes
             'invalid-point-rules' => __('Enter a name and a nonzero point amount for each rule.', 'jas-server-profiles'),
             'points-saved' => __('Point adjustment recorded.', 'jas-server-profiles'),
             'invalid-points' => __('Could not record the adjustment. Check the member, amount, and transaction type.', 'jas-server-profiles'),
+            'point-scan-failed' => __('Could not complete the points scan.', 'jas-server-profiles'),
+            'point-scan-complete' => __('Points scan complete. Review possible missed awards below.', 'jas-server-profiles'),
+            'point-recovery-invalid' => __('Select at least one award from a current preview.', 'jas-server-profiles'),
+            'point-recovery-complete' => __('Selected awards have been processed.', 'jas-server-profiles'),
+            'point-recovery-partial' => __('Some awards or the bot confirmation could not be saved. It is safe to retry the same selection.', 'jas-server-profiles'),
         );
         $editing_group = null;
         if ($current_view === 'roles' && !empty($_GET['jas_sp_group'])) {
@@ -1577,7 +1677,7 @@ class JAS_SP_Shortcodes
             </header>
             <div class="jas-sp-manager-body">
             <?php if (isset($notices[$notice])) : ?>
-                <p class="jas-sp-feedback" data-error="<?php echo strpos($notice, 'invalid-') === 0 || $notice === 'bot-api-failed' ? 'true' : 'false'; ?>" role="status"><?php echo esc_html($notices[$notice]); ?></p>
+                <p class="jas-sp-feedback" data-error="<?php echo strpos($notice, 'invalid-') === 0 || in_array($notice, array('bot-api-failed', 'point-scan-failed', 'point-recovery-invalid', 'point-recovery-partial'), true) ? 'true' : 'false'; ?>" role="status"><?php echo esc_html($notices[$notice]); ?></p>
             <?php endif; ?>
 
             <?php if ($current_view === 'overview') : ?>
@@ -1782,6 +1882,7 @@ class JAS_SP_Shortcodes
 
             <?php endif; ?>
             <?php if ($current_view === 'points') : ?>
+            <?php self::render_point_recovery(); ?>
             <section class="jas-sp-panel">
                 <h3><?php esc_html_e('Point assignment rules', 'jas-server-profiles'); ?></h3>
                 <form method="post">
@@ -1831,6 +1932,64 @@ class JAS_SP_Shortcodes
         </div>
         <?php
         return ob_get_clean();
+    }
+
+    private static function render_point_recovery()
+    {
+        $preview = get_transient('jas_sp_point_recovery_' . get_current_user_id());
+        $input = $preview['input'] ?? array();
+        $yesterday = gmdate('Y-m-d', time() - DAY_IN_SECONDS);
+        ?>
+        <section class="jas-sp-panel jas-sp-recovery" id="jas-sp-point-recovery">
+            <h3><?php esc_html_e('Recover missed points', 'jas-server-profiles'); ?></h3>
+            <p class="jas-sp-empty"><?php esc_html_e('Review possible missing awards under the current rules. Older awards without a reliable record may need manual verification.', 'jas-server-profiles'); ?></p>
+            <form method="post">
+                <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                <input type="hidden" name="jas_sp_front_action" value="point_recovery_preview">
+                <label><span><?php esc_html_e('From (UTC)', 'jas-server-profiles'); ?></span><input type="date" name="recovery_from" required max="<?php echo esc_attr($yesterday); ?>" value="<?php echo esc_attr($input['from'] ?? $yesterday); ?>"></label>
+                <label><span><?php esc_html_e('Through (UTC)', 'jas-server-profiles'); ?></span><input type="date" name="recovery_through" required max="<?php echo esc_attr($yesterday); ?>" value="<?php echo esc_attr($input['through'] ?? $yesterday); ?>"></label>
+                <label><span><?php esc_html_e('Discord user ID (optional)', 'jas-server-profiles'); ?></span><input type="text" inputmode="numeric" name="recovery_user" pattern="[0-9]{17,20}" value="<?php echo esc_attr($input['memberId'] ?? ''); ?>"></label>
+                <label><span><?php esc_html_e('Discord channel ID (optional)', 'jas-server-profiles'); ?></span><input type="text" inputmode="numeric" name="recovery_channel" pattern="[0-9]{17,20}" value="<?php echo esc_attr($input['channelId'] ?? ''); ?>"></label>
+                <button type="submit"><?php esc_html_e('Preview missed points', 'jas-server-profiles'); ?></button>
+            </form>
+            <?php if (!empty($preview['error'])) : ?>
+                <p class="jas-sp-feedback" data-error="true"><?php echo esc_html($preview['error']); ?></p>
+            <?php elseif (isset($preview['awards'])) : ?>
+                <p><?php printf(esc_html__('%1$d activities scanned. %2$d possible awards found.', 'jas-server-profiles'), intval($preview['scanned'] ?? 0), count($preview['awards'])); ?></p>
+                <?php if (empty($preview['weeklyIncluded'])) : ?>
+                    <p class="jas-sp-empty"><?php esc_html_e('Weekly bonuses require a server-wide scan.', 'jas-server-profiles'); ?></p>
+                <?php endif; ?>
+                <?php if (!empty($preview['skipped'])) : ?>
+                    <p class="jas-sp-feedback" data-error="true"><?php printf(esc_html__('Some channels could not be read: %s', 'jas-server-profiles'), esc_html(implode(', ', $preview['skipped']))); ?></p>
+                <?php endif; ?>
+                <?php if (isset($preview['result'])) : ?>
+                    <p><?php printf(esc_html__('%d new awards saved on the last attempt.', 'jas-server-profiles'), intval($preview['result']['granted'])); ?></p>
+                <?php endif; ?>
+                <?php if ($preview['awards']) : ?>
+                    <form method="post">
+                        <?php wp_nonce_field('jas_sp_front_dashboard'); ?>
+                        <input type="hidden" name="jas_sp_front_action" value="point_recovery_apply">
+                        <input type="hidden" name="recovery_token" value="<?php echo esc_attr($preview['token']); ?>">
+                        <div class="jas-sp-table-wrap" data-recovery-awards>
+                            <label class="jas-sp-check"><input type="checkbox" data-recovery-select-all> <?php esc_html_e('Select all possible awards', 'jas-server-profiles'); ?></label>
+                            <table class="jas-sp-table">
+                                <thead><tr>
+                                    <?php foreach (array(__('Select', 'jas-server-profiles'), __('Member', 'jas-server-profiles'), __('Activity (UTC)', 'jas-server-profiles'), __('Rule', 'jas-server-profiles'), __('Points', 'jas-server-profiles')) as $label) : ?><th scope="col"><?php echo esc_html($label); ?></th><?php endforeach; ?>
+                                </tr></thead>
+                                <tbody>
+                                    <?php foreach ($preview['awards'] as $award) : ?>
+                                        <tr><td><input type="checkbox" name="recovery_awards[]" value="<?php echo esc_attr(hash('sha256', $award['key'])); ?>" aria-label="<?php echo esc_attr(sprintf(__('Select %1$d points for %2$s', 'jas-server-profiles'), $award['amount'], $award['name'] ?: $award['userId'])); ?>"></td>
+                                            <td><?php echo esc_html($award['name'] ?: $award['userId']); ?></td><td><?php echo esc_html($award['at']); ?></td><td><?php echo esc_html($award['reason']); ?></td><td><?php echo esc_html($award['amount']); ?></td></tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                        <button type="submit"><?php esc_html_e('Award selected points', 'jas-server-profiles'); ?></button>
+                    </form>
+                <?php endif; ?>
+            <?php endif; ?>
+        </section>
+        <?php
     }
 
     private static function filter_route_fields($url)

@@ -36,6 +36,7 @@ jobs:
           php tests/test-wordpress-updates.php
           php tests/test-point-rule-editor.php
           php tests/test-message-archive.php
+          php tests/test-point-recovery.php
       - name: Build installable plugin ZIP
         run: |
           set -euo pipefail

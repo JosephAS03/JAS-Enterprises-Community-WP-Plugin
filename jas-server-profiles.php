@@ -2,7 +2,7 @@
 /**
  * Plugin Name: JAS Server Profiles
  * Description: Manage community server profiles, points, Discord role bundles, selectable roles, inherited role automation, and bot sync endpoints.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Author: JAS Enterprises
  * Requires PHP: 7.4
  * Requires at least: 5.8
@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('JAS_SP_VERSION', '1.3.0');
+define('JAS_SP_VERSION', '1.4.0');
 define('JAS_SP_FILE', __FILE__);
 define('JAS_SP_DIR', plugin_dir_path(__FILE__));
 define('JAS_SP_URL', plugin_dir_url(__FILE__));

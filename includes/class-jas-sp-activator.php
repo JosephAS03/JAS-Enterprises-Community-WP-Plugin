@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 
 class JAS_SP_Activator
 {
-    const DB_VERSION = '5';
+    const DB_VERSION = '6';
 
     public static function activate()
     {
@@ -71,9 +71,11 @@ class JAS_SP_Activator
             redeemed_after BIGINT NOT NULL DEFAULT 0,
             deductions_after BIGINT NOT NULL DEFAULT 0,
             source VARCHAR(80) NULL,
+            recovery_key VARCHAR(64) NULL,
             meta LONGTEXT NULL,
             created_at DATETIME NOT NULL,
             PRIMARY KEY (id),
+            UNIQUE KEY recovery_key (recovery_key),
             KEY discord_user_id (discord_user_id),
             KEY transaction_type (transaction_type)
         ) {$charset};");

@@ -61,4 +61,16 @@
         });
         updateRemove();
     });
+    document.querySelectorAll('[data-recovery-awards]').forEach(function (table) {
+        var master = table.querySelector('[data-recovery-select-all]');
+        var rows = Array.from(table.querySelectorAll('input[name="recovery_awards[]"]'));
+        master.addEventListener('change', function () {
+            rows.forEach(function (input) { input.checked = master.checked; });
+        });
+        table.addEventListener('change', function (event) {
+            if (event.target === master) return;
+            master.checked = rows.every(function (input) { return input.checked; });
+            master.indeterminate = !master.checked && rows.some(function (input) { return input.checked; });
+        });
+    });
 })();

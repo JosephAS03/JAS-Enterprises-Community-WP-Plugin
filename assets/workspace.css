@@ -391,6 +391,8 @@
 .jas-sp-message-history > div { border-inline-start: 2px solid var(--jas-line); padding-inline-start: 10px; margin-top: 8px; }
 .jas-sp-message-history time { color: var(--jas-muted); font-size: 12px; }
 .jas-sp-log-pages { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.jas-sp-recovery form { margin-block: 12px; }
+.jas-sp-recovery [data-recovery-awards] { grid-column: 1 / -1; }
 .jas-sp-manager .jas-sp-message-row p { white-space: pre-wrap; }
 .jas-sp-manager .jas-sp-message-row a { background: transparent; color: var(--jas-link); padding-inline: 0; }
 .jas-sp-manager .jas-sp-log-meta { margin-bottom: 12px; }

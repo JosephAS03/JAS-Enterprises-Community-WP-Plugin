@@ -18,6 +18,8 @@ Activate **JAS Server Profiles**, then open **Server Profiles** in wp-admin.
 
 On **Server Dashboard > Chat Logs**, admins can read message text, expand edit history, filter by edited or deleted status, and export the synced records to CSV. Use the matching bot update with Discord's **Message Content Intent** enabled. Archived text remains visible after a Discord deletion; text never captured by the bot is marked unavailable. If an archive has more records waiting to be imported, use **Pull Chat Logs** again to continue.
 
+On **Server Dashboard > Points > Recover missed points**, select up to 14 completed UTC days, optional Discord user or channel IDs, and preview possible missing awards. Weekly bonuses are only evaluated in a server-wide scan. Review the candidates before awarding them: scans use the current rules and the bot's available award history, not proof of every historical transaction. Awards are added to the WordPress points ledger, and repeating a recovery does not grant the same recovery award twice.
+
 The plugin automatically creates these pages on activation, and WordPress admins can recreate or delete them later from **Server Profiles > Shortcode Pages**:
 
 - `/community-login/`
