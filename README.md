@@ -2,7 +2,9 @@
 
 Install `jas-server-profiles.zip` from [GitHub Releases](https://github.com/JosephAS03/JAS-Enterprises-Community-WP-Plugin/releases) using **Plugins > Add New Plugin > Upload Plugin**. For an existing install, replace the current plugin so the folder stays `jas-server-profiles`.
 
-The plugin checks the latest stable GitHub release through the WordPress updater. Install version `1.1.0` once to enable updates for future releases. WordPress manages the update schedule and automatic installations. Host-level automatic update restrictions still apply. To opt out of the plugin's automatic update default, add `define('JAS_SP_AUTO_UPDATES', false);` to `wp-config.php` and leave auto-updates disabled for the plugin in **Plugins**.
+The plugin checks the latest stable GitHub release through the WordPress updater. WordPress manages the update schedule and automatic installations. To check immediately, open **Plugins > Installed Plugins** and select **Check for updates** in the **JAS Server Profiles** row. If an update is available, use WordPress's **Update now** link. On older versions without this action, upload the latest release ZIP and choose **Replace current with uploaded**. This replaces the plugin files without deleting its database settings. Host-level update restrictions still apply.
+
+To opt out of the plugin's automatic update default, add `define('JAS_SP_AUTO_UPDATES', false);` to `wp-config.php` and leave auto-updates disabled for the plugin in **Plugins**.
 
 To publish an update, increase `Version` and `JAS_SP_VERSION` to the same value in `jas-server-profiles.php` and push to `main`. You can also push a matching `vX.Y.Z` tag. GitHub Actions lints the PHP, tests the updater, and attaches the installable ZIP to the release.
 
